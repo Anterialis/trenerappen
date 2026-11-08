@@ -116,7 +116,14 @@
       <div class="history-tile-chevron" aria-hidden="true">›</div>
     </div>
     <p class="launcher-credit">utviklet av André Nanbjør</p>
-    <button type="button" class="launcher-version" id="launcherVersionBtn" aria-label="Versjonshistorikk"></button>
+    <div class="launcher-meta">
+      <div class="launcher-meta-row">
+        <button type="button" class="launcher-version launcher-manual" id="launcherManualBtn">Bruksanvisning</button>
+        <span class="launcher-meta-dot" aria-hidden="true">·</span>
+        <button type="button" class="launcher-version" id="launcherVersionBtn" aria-label="Versjonshistorikk"></button>
+      </div>
+      <p class="manual-hint" id="manualHint" hidden><button type="button" class="manual-hint-open" id="manualHintOpenBtn">↑ Ny her? <b>Kom i gang</b> tar ett minutt</button><button type="button" class="manual-hint-x" id="manualHintCloseBtn" aria-label="Skjul">×</button></p>
+    </div>
   </div>
   <div id="coinFlipScreen" class="coin-flip-screen">
     <button type="button" id="coinFlipCloseBtn" class="coin-flip-close" aria-label="Lukk myntkast">×</button>
@@ -260,6 +267,19 @@
     <div class="settings-screen-body">
       <p class="settings-storage-note" id="settingsStorageNote"></p>
       <div class="settings-group">
+        <p class="settings-group-title">Modus</p>
+        <div class="settings-group-card">
+          <div class="stepper-row settings-field-col">
+            <span class="settings-row-label">Valg som vises</span>
+            <div class="segmented dark" id="uiModeSeg" role="group" aria-label="Modus">
+              <button type="button" class="segmented-btn" data-mode-pick="simple">Enkel</button>
+              <button type="button" class="segmented-btn" data-mode-pick="advanced">Avansert</button>
+            </div>
+            <p class="toggle-row-sub" id="uiModeNote"></p>
+          </div>
+        </div>
+      </div>
+      <div class="settings-group">
         <p class="settings-group-title">Utseende</p>
         <div class="design-picker" id="designPicker" role="radiogroup" aria-label="Velg design"></div>
         <p class="choice-rule" id="designNote"></p>
@@ -284,9 +304,13 @@
             <div class="step-text"><p class="choice-title">Kamptid <span class="sym-lcd" aria-hidden="true">10:00</span></p><p class="choice-q">Lengde på hele kampen</p></div>
             <div id="settingsMatchDurationStep"></div>
           </div>
-          <div class="step-row">
-            <div class="step-text"><p class="choice-title">Byttetid <span class="sym-warn" aria-hidden="true">⇅</span></p><p class="choice-q">Tid før en utespiller er klar for bytte</p></div>
-            <div id="settingsSwapDurationStep"></div>
+          <div class="step-col adv-only">
+            <p class="choice-title">Byttetid måler <span class="sym-warn" aria-hidden="true">⇅</span> <button type="button" class="info-btn" data-info="swapBasis" aria-label="Om ventetid og tid på banen">i</button></p>
+            <div class="segmented dark" id="settingsSwapBasisSeg" role="group" aria-label="Byttetiden måler">
+              <button type="button" class="segmented-btn" data-basis="bench">Ventetid</button>
+              <button type="button" class="segmented-btn" data-basis="field">Tid på banen</button>
+            </div>
+            <p class="toggle-row-sub" id="settingsSwapBasisNote"></p>
           </div>
           <div class="stepper-row settings-field-col">
             <span class="settings-row-label">Kampformat</span>
@@ -297,7 +321,7 @@
               <button type="button" class="segmented-btn" data-size="11">11v11</button>
             </div>
           </div>
-          <div class="stepper-row settings-field-col">
+          <div class="stepper-row settings-field-col adv-only">
             <span class="settings-row-label">Keeper</span>
             <div class="segmented dark" id="settingsKeeperSeg">
               <button type="button" class="segmented-btn" data-keeper="auto">Etter format</button>
@@ -328,7 +352,7 @@
         </div>
       </div>
 
-      <div class="settings-group">
+      <div class="settings-group adv-only">
         <p class="settings-group-title">Kampoppførsel</p>
         <p class="choice-rule"><b>Venstre:</b> kun aktuell kamp. <b>Høyre:</b> alle kamper i økten (under en cup).</p>
         <div class="settings-group-card">
@@ -365,7 +389,7 @@
               <span class="toggle-slider"></span>
             </label>
           </div>
-          <div class="toggle-row">
+          <div class="toggle-row adv-only">
             <div class="toggle-row-text">
               <p class="toggle-row-label">Forvarsel før bytte</p>
               <p class="toggle-row-sub">Et kort pip 30 sekunder før en spiller når byttetiden.</p>
@@ -388,9 +412,13 @@
         </div>
       </div>
 
+      <div class="adv-hint simple-only">
+        <p class="adv-hint-text" id="settingsAdvHintText">Flere valg finnes i avansert modus.</p>
+        <button type="button" class="adv-hint-btn" data-mode-pick="advanced">Slå på avansert modus</button>
+      </div>
       <div class="settings-group">
         <div class="settings-group-card">
-          <button type="button" id="settingsLegendBtn" class="link-row"><span>❔ Symbolforklaring og om appen</span><span aria-hidden="true">›</span></button>
+          <button type="button" id="settingsLegendBtn" class="link-row"><span>📖 Bruksanvisning og symboler</span><span aria-hidden="true">›</span></button>
         </div>
       </div>
 
@@ -400,6 +428,43 @@
       <div class="confirm-wrap" id="deleteAccountWrap" hidden>
         <button type="button" id="deleteAccountBtn" class="login-link-btn settings-logout-btn settings-delete-btn">Slett konto</button>
         <p id="deleteAccountNote" class="toggle-row-sub settings-delete-note" hidden></p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bruksanvisning: bygges av renderManual() i app.js (MANUAL_*). Symbolforklaringen bor her. -->
+  <div id="manualScreen" class="history-screen compact-top manual-screen">
+    <div class="history-header compact-header">
+      <button type="button" id="manualCloseBtn" class="screen-back-btn" aria-label="Lukk bruksanvisningen">‹</button>
+      <p class="history-title">Bruksanvisning</p>
+    </div>
+    <div class="settings-screen-body" id="manualBody">
+      <p class="manual-intro" id="manualIntro"></p>
+      <div class="settings-group">
+        <p class="settings-group-title">Kom i gang · ett minutt</p>
+        <div class="settings-group-card manual-step" id="manualStep"></div>
+      </div>
+      <div class="settings-group">
+        <p class="settings-group-title" id="manualAllTitle">Alle valg</p>
+        <div class="segmented dark manual-mode-seg" id="manualModeSeg" role="group" aria-label="Hva som vises">
+          <button type="button" class="segmented-btn" data-manual-all="0">Enkel modus</button>
+          <button type="button" class="segmented-btn" data-manual-all="1">Vis alt</button>
+        </div>
+        <div class="manual-sections" id="manualSections"></div>
+        <div class="settings-group-card fold manual-fold" id="manualSymbols" data-open="false">
+          <button type="button" class="fold-h" aria-expanded="false"><span class="fold-text"><span class="fold-t">Symboler</span><span class="fold-s">Merkene på banen og benken</span></span><span class="chev" aria-hidden="true"></span></button>
+          <div class="fold-b"><div class="fold-in"><div class="manual-legend">
+          <div class="legend-list">
+            <div class="legend-row"><span class="legend-swatch warning due">⇅</span><span class="legend-text"><b>Byttetiden er nådd.</b> Pulserer og viser BYTT NÅ når spilleren har vært på banen 50 % lenger. Måler byttetiden ventetid, står merket på innbytteren i stedet.</span></div>
+            <div class="legend-row"><span class="legend-swatch rank-most"><svg viewBox="0 0 14 14" width="20" height="20"><polygon points="7,2 12,12 2,12" fill="#dc2626" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="legend-text"><b>Har spilt mest.</b> Oransje trekant er nest mest.</span></div>
+            <div class="legend-row"><span class="legend-swatch rank-least"><svg viewBox="0 0 14 14" width="20" height="20"><polygon points="2,2 12,2 7,12" fill="#2563eb" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="legend-text"><b>Har spilt minst.</b> Lyseblå trekant er nest minst.</span></div>
+            <div class="legend-row"><span class="legend-swatch ring-orange"></span><span class="legend-text"><b>Valgt spiller.</b> Trykk en spiller i motsatt sone for å bytte.</span></div>
+            <div class="legend-row"><span class="legend-swatch check">✓</span><span class="legend-text"><b>Valgt i multiBytte.</b> Velg like mange inn og ut.</span></div>
+            <div class="legend-row"><span class="legend-swatch icon-btn-swatch">K</span><span class="legend-text"><b>K og T.</b> K er denne kampen, T er totalt i økten.</span></div>
+          </div>
+          </div></div></div>
+        </div>
+        <p class="choice-rule manual-hidden-note" id="manualHiddenNote"></p>
       </div>
     </div>
   </div>
@@ -430,6 +495,7 @@
       <button id="settingsBtn" class="icon-btn" aria-label="Innstillinger">⚙</button>
     </div>
   </header>
+
 
   <div id="sessionCodeBar" class="session-code-bar" style="display:none;">Delt økt: <span id="sessionCodeText"></span><span id="syncDot" class="sync-dot" title="Synkronisert"></span></div>
 
@@ -533,8 +599,15 @@
           <div id="matchDurationStep"></div>
         </div>
         <div class="step-row">
-          <div class="step-text"><p class="choice-title">Byttetid <span class="sym-warn" aria-hidden="true">⇅</span></p><p class="choice-q">Tid før en utespiller er klar for bytte</p></div>
+          <div class="step-text"><p class="choice-title">Byttetid <span class="sym-warn" aria-hidden="true">⇅</span> <button type="button" class="info-btn" data-info="swapBasis" aria-label="Om ventetid og tid på banen">i</button></p><p class="choice-q" id="swapDurationQ">Hvor lenge en innbytter venter før bytte</p></div>
           <div id="swapDurationStep"></div>
+        </div>
+        <div class="step-col swap-basis-col adv-only">
+          <div class="segmented dark" id="swapBasisSeg" role="group" aria-label="Byttetiden måler">
+            <button type="button" class="segmented-btn" data-basis="bench">Ventetid</button>
+            <button type="button" class="segmented-btn" data-basis="field">Tid på banen</button>
+          </div>
+          <p class="toggle-row-sub" id="swapBasisNote"></p>
         </div>
         <div class="step-col" id="fieldFormatRow" hidden>
           <p class="choice-title">Kampformat</p><p class="choice-q">Låses når kampen starter</p>
@@ -545,7 +618,7 @@
             <button type="button" class="segmented-btn" data-size="11">11v11</button>
           </div>
         </div>
-        <div class="step-col" id="keeperRow" hidden>
+        <div class="step-col adv-only" id="keeperRow" hidden>
           <p class="choice-title">Keeper</p><p class="choice-q">3v3 spilles uten keeper, 5v5 og større med</p>
           <div class="segmented dark" id="keeperSeg">
             <button type="button" class="segmented-btn" data-keeper="on">Med keeper</button>
@@ -562,7 +635,7 @@
       </div>
     </div>
 
-    <div class="settings-group" id="choiceGroup">
+    <div class="settings-group adv-only" id="choiceGroup">
       <p class="settings-group-title">Kampoppførsel</p>
       <p class="choice-rule"><b>Venstre:</b> kun aktuell kamp. <b>Høyre:</b> alle kamper i økten (under en cup).</p>
       <div class="settings-group-card fold" id="choiceFold" data-open="false">
@@ -593,14 +666,14 @@
         <span class="toggle-slider"></span>
       </label>
     </div>
-    <div class="settings-row share-mode-row" id="shareModeRow" hidden>
+    <div class="settings-row share-mode-row adv-only" id="shareModeRow" hidden>
       <span class="settings-row-label">Tilgang for andre</span>
       <div class="segmented dark" id="shareModeSegmented">
         <button type="button" class="segmented-btn" data-mode="edit">Redigering</button>
         <button type="button" class="segmented-btn" data-mode="read">Kun les</button>
       </div>
     </div>
-    <div id="transferOwnerRow" hidden>
+    <div id="transferOwnerRow" class="adv-only" hidden>
       <div class="confirm-wrap" id="transferOwnerWrap">
         <button type="button" id="transferOwnerBtn" class="export-link-btn">Overfør økt-eier</button>
         <span class="confirm-wrap-divider" id="transferOwnerDivider" hidden aria-hidden="true"></span>
@@ -626,10 +699,15 @@
 
     <button type="button" id="openShareBtn" class="export-link-btn" hidden>Del økten med lenke eller QR</button>
     <button type="button" id="joinExistingBtn" class="export-link-btn">Bli med i delt økt</button>
-    <button type="button" id="openPlanBtn" class="export-link-btn">Bytteplan</button>
-    <button type="button" id="openCupBtn" class="export-link-btn">Cup-oppsett</button>
+    <button type="button" id="openPlanBtn" class="export-link-btn adv-only">Bytteplan</button>
+    <button type="button" id="openCupBtn" class="export-link-btn adv-only">Cup-oppsett</button>
     <button type="button" id="legendBtn" class="export-link-btn">Symbolforklaring</button>
-    <button type="button" id="exportBtn" class="export-link-btn">Eksporter spillerdata</button>
+    <button type="button" id="exportBtn" class="export-link-btn adv-only">Eksporter spillerdata</button>
+
+    <div class="adv-hint simple-only">
+      <p class="adv-hint-text" id="modalAdvHintText">Flere valg finnes i avansert modus.</p>
+      <button type="button" class="adv-hint-btn" data-mode-pick="advanced">Slå på avansert modus</button>
+    </div>
 
     <div class="modal-actions">
       <button type="button" id="settingsCancelBtn" class="secondary">Avbryt</button>
@@ -839,23 +917,6 @@
     <div class="modal-actions">
       <button type="button" id="exportCloseBtn" class="secondary">Lukk</button>
       <button type="button" id="exportCopyBtn" class="primary">Kopier</button>
-    </div>
-  </div>
-</div>
-
-<div id="legendModal" class="modal">
-  <div class="modal-card">
-    <h2>Symbolforklaring</h2>
-    <div class="legend-list">
-      <div class="legend-row"><span class="legend-swatch warning due">⇅</span><span class="legend-text"><b>Byttetiden er nådd.</b> Pulserer og viser BYTT NÅ når spilleren har vært på banen 50 % lenger.</span></div>
-      <div class="legend-row"><span class="legend-swatch rank-most"><svg viewBox="0 0 14 14" width="20" height="20"><polygon points="7,2 12,12 2,12" fill="#dc2626" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="legend-text"><b>Har spilt mest.</b> Oransje trekant er nest mest.</span></div>
-      <div class="legend-row"><span class="legend-swatch rank-least"><svg viewBox="0 0 14 14" width="20" height="20"><polygon points="2,2 12,2 7,12" fill="#2563eb" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg></span><span class="legend-text"><b>Har spilt minst.</b> Lyseblå trekant er nest minst.</span></div>
-      <div class="legend-row"><span class="legend-swatch ring-orange"></span><span class="legend-text"><b>Valgt spiller.</b> Trykk en spiller i motsatt sone for å bytte.</span></div>
-      <div class="legend-row"><span class="legend-swatch check">✓</span><span class="legend-text"><b>Valgt i multiBytte.</b> Velg like mange inn og ut.</span></div>
-      <div class="legend-row"><span class="legend-swatch icon-btn-swatch">K</span><span class="legend-text"><b>K og T.</b> K er denne kampen, T er totalt i økten.</span></div>
-    </div>
-    <div class="modal-actions">
-      <button type="button" id="legendCloseBtn" class="primary">Lukk</button>
     </div>
   </div>
 </div>

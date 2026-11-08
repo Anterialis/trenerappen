@@ -97,6 +97,7 @@
    * @property {boolean} reorgUsesLastMatch
    * @property {'match'|'cumulative'} swapSuggestionBasis - which spilletid measure "Forslag" ranks field/bench candidates by: 'match' (this match/period only) or 'cumulative' (lifetime, across matches) - see computeSwapSuggestion()
    * @property {'waited'|'cumulative'} swapSuggestionBenchMode - which bench player "Forslag" picks: 'waited' (longest current bench stint, ties random) or 'cumulative' (least spilletid in this match/period only, ties random) - see computeSwapSuggestion()
+   * @property {'field'|'bench'} swapTimeBasis - hva byttetiden (defaultDurationMs) måler: tid på banen for utespilleren, eller ventetid for innbytteren - se swapLimits()
    * @property {boolean} shareEditable
    * @property {string|null} sessionOwnerDeviceId
    * @property {Participant[]} participants
@@ -225,6 +226,7 @@
    * @property {boolean} reorgUsesLastMatch
    * @property {'match'|'cumulative'} swapSuggestionBasis
    * @property {'waited'|'cumulative'} swapSuggestionBenchMode
+   * @property {'field'|'bench'} swapTimeBasis
    * @property {number} halves
    * @property {'auto'|'on'|'off'} keeper
    */
@@ -236,11 +238,13 @@
     /** @type {CoachDefaults} */
     var fallback = {
       homeTeamName: 'Hjemmelag', homeTeamAbbr: 'HJE',
+      // Nye enheter måler byttetiden som innbytterens ventetid (det vanlige er færre på benken enn på
+      // banen). Tallet foreslås på nytt når en økt settes opp (suggestedSwapSec).
       matchDurationMs: 900000, defaultDurationMs: 180000, fieldSize: 3,
       // Alle valg står til venstre i Kampoppførsel som standard - for «Bytt om» er
       // venstre «Kun forrige kamp», altså reorgUsesLastMatch = true (se CHOICES.reorg).
       rankByCumulative: false, reorgUsesLastMatch: true,
-      swapSuggestionBasis: 'match', swapSuggestionBenchMode: 'waited',
+      swapSuggestionBasis: 'match', swapSuggestionBenchMode: 'waited', swapTimeBasis: 'bench',
       halves: 1, keeper: 'auto'
     };
     try {
@@ -257,6 +261,8 @@
         reorgUsesLastMatch: !!parsed.reorgUsesLastMatch,
         swapSuggestionBasis: parsed.swapSuggestionBasis === 'cumulative' ? 'cumulative' : 'match',
         swapSuggestionBenchMode: parsed.swapSuggestionBenchMode === 'cumulative' ? 'cumulative' : 'waited',
+        // Lagret før 2.6.0: byttetiden var alltid tid på banen, og tallet skal fortsatt bety det.
+        swapTimeBasis: parsed.swapTimeBasis === 'bench' ? 'bench' : 'field',
         halves: parsed.halves === 2 ? 2 : 1,
         keeper: parsed.keeper === 'on' || parsed.keeper === 'off' ? parsed.keeper : 'auto'
       };
@@ -316,13 +322,14 @@
 
   // The version shown on the launcher - bump on every push, together with
   // APP_VERSION and CACHE_NAME in sw.js (that change is what phones detect).
-  var APP_VERSION = '2.5.1';
+  var APP_VERSION = '2.6.0';
 
   // Changelog shown in #versionHistoryModal (tapped from the short "vX.Y"
   // footer on the launcher) - newest first, one entry per version bump.
   // Keep each note short (roughly 10-15 words); it's a footnote, not
   // release notes.
   var VERSION_HISTORY = [
+    { version: '2.6.0', text: 'Ny bruksanvisning nederst på hjemskjermen, med symbolforklaringen. Ny modus under Innstillinger: Enkel viser bare det du trenger for å spille kamp, Avansert viser alle valg som før. Telefoner som har brukt appen før, starter i Avansert. Byttetiden kan nå måle hvor lenge innbytteren har ventet, i stedet for hvor lenge utespilleren har spilt. Velg under Byttetid: «Ventetid» eller «Tid på banen» (trykk på i for råd om hva som passer). Ny økt foreslår byttetiden ut fra kamptid og antall innbyttere, og den kan stilles i halve minutter opp til 3. «Neste bytte» foreslår ikke lenger å sette inn igjen spilleren som nettopp gikk ut.' },
     { version: '2.5.1', text: '«Neste bytte» under banen er dempet: lys flate i stedet for mørkeblå, og banneren blir svakt grønn når det er tid for bytte.' },
     { version: '2.5.0', text: 'Gjennomtestet før cup. Når du deler en økt, starter den nå som Kun les; velg Redigering for å la medtreneren endre. Delt økt: en telefon som har vært uten nett kan ikke lenger skrive over den andre trenerens bytter og mål, og endringer fra en avsluttet kamp havner ikke i neste. Rettet blant annet angre over halvtid, multiBytte som kunne sette feil spiller i mål, og at et tomt navn slettet en spiller på banen. Keeperen får ikke lenger byttemerker, byttelyden kan slås av, oppdateringsbanneret venter til klokka står, og benken får plass på små iPhoner.' },
     { version: '2.4.3', text: 'Hjemskjermen får plass når telefonen ligger på siden, og «Mitt lag» ligger ikke lenger oppå «Fortsett kampen» på små telefoner.' },
@@ -558,7 +565,8 @@
   // Draft values for the new Innstillinger screen's steppers - only written
   // to COACH_DEFAULTS_KEY when "Lagre" is pressed (see saveSettingsScreen()).
   var settingsDraftMatchDurationMin = 15;
-  var settingsDraftSwapDurationMin = 3;
+  /** @type {'field'|'bench'} */
+  var settingsDraftSwapBasis = 'bench';
   var settingsDraftFieldSize = 3;
   var settingsDraftHalves = 1;
   /** @type {'auto'|'on'|'off'} */
@@ -568,11 +576,13 @@
   // OK. The *Init values are what openSettings() found, so a value that was
   // never touched is left exactly as it was (e.g. a byttetid of 2:30 from
   // before the whole-minute buttons - OK alone must not round it).
-  var modalDraft = { matchMin: 15, matchMinInit: 15, swapMin: 3, swapMinInit: 3, fieldSize: 3, fieldSizeInit: 3, keeper: false, halves: 1, setup: false };
+  // swapTouched: treneren har endret byttetiden selv under oppsettet, så forslaget står ikke lenger over den.
+  /** @type {{matchMin:number, matchMinInit:number, swapSec:number, swapSecInit:number, swapTouched:boolean, basis:'field'|'bench', basisInit:'field'|'bench', fieldSize:number, fieldSizeInit:number, keeper:boolean, halves:number, setup:boolean}} */
+  var modalDraft = { matchMin: 15, matchMinInit: 15, swapSec: 180, swapSecInit: 180, swapTouched: false, basis: 'bench', basisInit: 'bench', fieldSize: 3, fieldSizeInit: 3, keeper: false, halves: 1, setup: false };
   /** @type {{match: any, swap: any}} */
   var modalSteps = { match: null, swap: null };
-  /** @type {{match: any, swap: any}} */
-  var homeSteps = { match: null, swap: null };
+  /** @type {{match: any}} */
+  var homeSteps = { match: null };
   /** @type {Object<string, boolean>} */
   var timeUpNotified = {}; // id -> true once the expiry sound has fired for their current stint
   var multiMode = false; // bulk "send several bench players to field" mode
@@ -583,13 +593,19 @@
   // Explanations shown by the small "i" info buttons in settings, keyed by
   // their data-info attribute.
   var INFO_TEXTS = {
+    swapBasis: {
+      title: 'Ventetid eller tid på banen?',
+      text: 'Ventetid: bytt når innbytteren har ventet så lenge. Passer når det er færre på benken enn på banen, typisk 3v3 og 5v5 med 1–2 innbyttere, og i cup med korte kamper. Ingen blir sittende lenge.\n\n' +
+        'Tid på banen: bytt når en utespiller har spilt så lenge. Passer når det er like mange eller flere på benken som på banen, på større bane med eldre spillere der belastningen betyr mest, og når du bytter hele rekker.\n\n' +
+        'Det ene gir det andre: med 3 på banen og 1 innbytter er 1:30 på benken det samme som 4:30 på banen.'
+    },
     playerTime: {
       title: 'Spillertid',
       text: 'K = kamptid, tid kun for denne kampen. T = totaltid gjennom alle kamper (kumulativ).'
     },
     share: {
       title: 'Del økt med andre',
-      text: 'Slår på sanntidsdeling med en kode. Du velger om andre får redigeringsrettighet (standard), slik at alle i økten kan bytte og styre kampen, eller kun «les». Foreldre får en egen lenke som aldri kan endre noe.'
+      text: 'Slår på sanntidsdeling med en kode. En ny deling starter som Kun les. Velg Redigering for at medtreneren også kan bytte og styre kampen. Foreldre får en egen lenke som aldri kan endre noe.'
     },
     endPeriod: {
       title: 'Kampslutt, ny kamp',
@@ -748,6 +764,7 @@
       reorgUsesLastMatch: coachDefaults.reorgUsesLastMatch,
       swapSuggestionBasis: coachDefaults.swapSuggestionBasis,
       swapSuggestionBenchMode: coachDefaults.swapSuggestionBenchMode,
+      swapTimeBasis: coachDefaults.swapTimeBasis,
       shareEditable: true,
       sessionOwnerDeviceId: null,
       participants: [],
@@ -887,6 +904,7 @@
     if (raw.reorgUsesLastMatch === undefined) raw.reorgUsesLastMatch = false;
     if (raw.swapSuggestionBasis !== 'cumulative') raw.swapSuggestionBasis = 'match';
     if (raw.swapSuggestionBenchMode !== 'cumulative') raw.swapSuggestionBenchMode = 'waited';
+    if (raw.swapTimeBasis !== 'bench') raw.swapTimeBasis = 'field'; // økter fra før 2.6.0 målte tid på banen
     if (raw.shareEditable === undefined) raw.shareEditable = true;
     if (typeof raw.swapCount !== 'number') raw.swapCount = 0;
     if (typeof raw.lastActivityAt !== 'number') raw.lastActivityAt = nowTs();
@@ -941,10 +959,12 @@
   // next time their timer actually hits zero on this device.
   function resyncTimeUpNotified(){
     var now = nowTs();
+    var bench = state.swapTimeBasis === 'bench';
     Object.keys(timeUpNotified).forEach(function(id){
-      if (state.onField.indexOf(id) === -1 || fieldElapsed(id, now) < state.defaultDurationMs){
-        delete timeUpNotified[id];
-      }
+      var still = bench
+        ? state.onBench.indexOf(id) !== -1 && benchElapsed(id, now) >= state.defaultDurationMs
+        : state.onField.indexOf(id) !== -1 && fieldElapsed(id, now) >= state.defaultDurationMs;
+      if (!still) delete timeUpNotified[id];
     });
   }
 
@@ -1997,10 +2017,13 @@
   }
   // Stall og nyere valg ligger i en egen jsonb-kolonne (privacy step 1). Skrives i et eget kall, så en
   // database uten kolonnen aldri kan velte lagringen av resten av innstillingene.
-  function saveTeamExtras(){
-    if (!sb || !isTeamAccountSignedIn()) return;
+  // Byttetiden ligger også her, ved siden av hva den måler, så tallet og betydningen aldri kommer fra
+  // hver sin skriving. `userId`: for kallet rett etter at raden er laget (registrering).
+  /** @param {string} [userId] */
+  function saveTeamExtras(userId){
+    if (!sb || !(userId || isTeamAccountSignedIn())) return;
     var d = loadCoachDefaults();
-    sb.from('team_settings').update({ extras: { roster: roster, halves: d.halves, keeper: d.keeper } }).eq('user_id', adminUser.id)
+    sb.from('team_settings').update({ extras: { roster: roster, halves: d.halves, keeper: d.keeper, swapTimeBasis: d.swapTimeBasis, swapDurationMs: d.defaultDurationMs } }).eq('user_id', userId || adminUser.id)
       .then(function(/** @type {any} */ res){ if (res && res.error) console.warn('Kunne ikke lagre stallen på kontoen', res.error); })
       .catch(function(/** @type {any} */ e){ console.warn('Kunne ikke lagre stallen på kontoen', e); });
   }
@@ -2013,10 +2036,11 @@
     return {
       halves: extras.halves === 2 ? 2 : 1,
       keeper: extras.keeper === 'on' || extras.keeper === 'off' ? extras.keeper : 'auto',
+      swapTimeBasis: extras.swapTimeBasis === 'bench' ? 'bench' : 'field',
       homeTeamName: row.home_team_name,
       homeTeamAbbr: row.home_team_abbr,
       matchDurationMs: row.match_duration_ms,
-      defaultDurationMs: row.default_duration_ms,
+      defaultDurationMs: extras.swapTimeBasis && typeof extras.swapDurationMs === 'number' && extras.swapDurationMs > 0 ? extras.swapDurationMs : row.default_duration_ms,
       fieldSize: row.field_size,
       rankByCumulative: !!row.rank_by_cumulative,
       reorgUsesLastMatch: !!row.reorg_uses_last_match,
@@ -2040,6 +2064,7 @@
     row.updated_at = new Date().toISOString();
     return sb.from('team_settings').upsert(row).then(function(res){
       if (res.error){ console.warn('Kunne ikke lagre lagets innstillinger', res.error); return false; }
+      saveTeamExtras(userId); // raden finnes nå: hva byttetiden måler, følger med også for en ny konto
       return true;
     });
   }
@@ -2701,19 +2726,76 @@
   // put the player who was just subbed off straight back on ahead of
   // someone who has waited longer, if they happen to have played least.
   //
-  // Returns null when nobody on the field is actually due yet, or the
-  // bench is empty.
+  // WHEN a swap is due depends on state.swapTimeBasis (see swapLimits()):
+  // 'field' = a field player has passed byttetiden AND the bench player has
+  // waited their share of the rhythm; 'bench' = the longest-waiting bench
+  // player has waited byttetiden.
+  //
+  // Returns null when no swap is due yet, or the bench is empty.
   /** @param {number} now @returns {{fieldId:string, benchId:string}|null} */
   function computeSwapSuggestion(now){
     if (state.onBench.length === 0) return null;
-    var msFor = state.swapSuggestionBasis === 'cumulative' ? cumulativeFieldMs : currentPeriodFieldMs;
-    var keeper = keeperIdNow();
-    var due = state.onField.filter(function(id){ return id !== keeper && fieldElapsed(id, now) >= state.defaultDurationMs; });
-    if (due.length === 0) return null;
-    var fieldId = pickByMetric(due, function(id){ return msFor(id, now); }, false, nextSwapPick.fieldId);
+    var lim = swapLimits();
+    var waited = longestBenchWait(now);
+    if (lim.basis === 'bench'){
+      if (waited < lim.benchMs) return null;
+    } else {
+      if (dueFieldPlayers(now, lim.fieldMs).length === 0) return null;
+      // Står flere over tiden samtidig, skal ikke den som nettopp gikk ut foreslås rett inn igjen:
+      // neste bytte venter til innbytteren har sittet sin del (banetid × benk / bane), men aldri
+      // lenger enn byttetiden selv (med stor benk har alle ventet like kort som banen i starten).
+      if (waited < gateMs(lim)) return null;
+    }
+    var fieldId = pickFieldOut(now, lim);
     var benchId = pickNextBench(now);
     if (!fieldId || !benchId) return null;
     return { fieldId: fieldId, benchId: benchId };
+  }
+
+  // Byttetiden måler én av to ting, og den andre følger av den. Bytter man én om gangen og alle får
+  // sin tur, er tid på banen = ventetid × N / B (N utespillere som roterer, B på benken). 1:30 på
+  // benken er 4:30 på banen i 3v3 med én innbytter.
+  /** @returns {{basis:'field'|'bench', fieldMs:number, benchMs:number}} */
+  function swapLimits(){
+    var d = state.defaultDurationMs, keeper = keeperIdNow();
+    var n = state.onField.filter(function(id){ return id !== keeper; }).length, b = state.onBench.length;
+    /** @type {'field'|'bench'} */
+    var basis = state.swapTimeBasis === 'bench' ? 'bench' : 'field';
+    var ok = n > 0 && b > 0;
+    return basis === 'bench'
+      ? { basis: basis, benchMs: d, fieldMs: ok ? d * n / b : d }
+      : { basis: basis, fieldMs: d, benchMs: ok ? d * b / n : d };
+  }
+  // Hvor lenge den andre siden minst må ha vært der: sin del av rytmen, men aldri mer enn den
+  // korteste av de to tidene. Ellers ville første bytte med stor benk (alle startet samtidig)
+  // kommet for sent.
+  /** @param {{basis:'field'|'bench', fieldMs:number, benchMs:number}} lim @returns {number} */
+  function gateMs(lim){ return Math.min(lim.benchMs, lim.fieldMs); }
+  /** @param {'field'|'bench'} from @param {number} ms @param {number} n @param {number} b @returns {number} */
+  function convertSwapMs(from, ms, n, b){
+    if (n <= 0 || b <= 0) return ms;
+    return from === 'field' ? ms * b / n : ms * n / b;
+  }
+  /** @param {number} now @returns {number} */
+  function longestBenchWait(now){
+    var w = 0;
+    state.onBench.forEach(function(id){ w = Math.max(w, benchElapsed(id, now)); });
+    return w;
+  }
+  /** @param {number} now @param {number} limit @returns {string[]} */
+  function dueFieldPlayers(now, limit){
+    var keeper = keeperIdNow();
+    return state.onField.filter(function(id){ return id !== keeper && fieldElapsed(id, now) >= limit; });
+  }
+  // Hvem som går ut: blant dem som har stått lenge nok, den som har spilt mest. Med ventetid som mål
+  // er «lenge nok» like lenge som ventetiden, så den som nettopp kom inn ikke byttes ut igjen.
+  /** @param {number} now @param {{basis:'field'|'bench', fieldMs:number, benchMs:number}} lim @returns {string|null} */
+  function pickFieldOut(now, lim){
+    var msFor = state.swapSuggestionBasis === 'cumulative' ? cumulativeFieldMs : currentPeriodFieldMs;
+    var keeper = keeperIdNow();
+    var cands = dueFieldPlayers(now, lim.basis === 'bench' ? gateMs(lim) : lim.fieldMs);
+    if (cands.length === 0) cands = state.onField.filter(function(id){ return id !== keeper; });
+    return pickByMetric(cands, function(id){ return msFor(id, now); }, false, nextSwapPick.fieldId);
   }
 
   /** @template T @param {T} value @returns {T} */
@@ -2742,6 +2824,7 @@
       reorgUsesLastMatch: !!state.reorgUsesLastMatch,
       swapSuggestionBasis: state.swapSuggestionBasis === 'cumulative' ? 'cumulative' : 'match',
       swapSuggestionBenchMode: state.swapSuggestionBenchMode === 'cumulative' ? 'cumulative' : 'waited',
+      swapTimeBasis: state.swapTimeBasis === 'bench' ? 'bench' : 'field',
       shareEditable: !!state.shareEditable,
       sessionOwnerDeviceId: state.sessionOwnerDeviceId,
       participants: cloneStateValue(state.participants || []),
@@ -3780,7 +3863,8 @@
     if (!p) return null;
     var elapsed = fieldElapsed(id, now);
     var stintMs = id === keeperIdNow() ? 0 : elapsed; // keeperen er utenfor byttene: ingen merker
-    var timeUp = stintMs >= state.defaultDurationMs;
+    var marks = fieldMarksOn();
+    var timeUp = marks && stintMs >= state.defaultDurationMs;
     var farOver = timeUp && stintMs >= state.defaultDurationMs * OVERTIME_FACTOR;
     var isChecked = multiMode && multiSelected.indexOf(id) !== -1;
     var el = document.createElement('div');
@@ -3797,17 +3881,17 @@
       '<div class="timer' + (farOver ? ' overtime' : timeUp ? ' due' : '') + '">' + formatMs(elapsed) + '</div>' +
       // Vises bare i designene som bruker dem (designs.css).
       '<div class="level-tag"></div><div class="stint-bar"><i></i></div>';
-    paintStint(el, stintMs);
+    paintStint(el, stintMs, marks ? state.defaultDurationMs : swapLimits().fieldMs, marks);
     attachTokenEvents(el, id, 'field');
     return el;
   }
 
   // Hvor langt spilleren er kommet mot byttetiden, for ring og stolpe i designene. Nivået står også
-  // som tekst, så tilstanden aldri bare ligger i en farge.
-  /** @param {HTMLElement} el @param {number} elapsed */
-  function paintStint(el, elapsed){
-    var d = state.defaultDurationMs;
-    var level = elapsed >= d * OVERTIME_FACTOR ? 'over' : elapsed >= d ? 'due' : elapsed >= d - PREWARN_MS ? 'soon' : '';
+  // som tekst, så tilstanden aldri bare ligger i en farge. `levels` av: bare framdriften (mot den
+  // utregnede tiden på banen når ventetiden styrer), uten merker.
+  /** @param {HTMLElement} el @param {number} elapsed @param {number} d @param {boolean} levels */
+  function paintStint(el, elapsed, d, levels){
+    var level = !levels ? '' : elapsed >= d * OVERTIME_FACTOR ? 'over' : elapsed >= d ? 'due' : elapsed >= d - PREWARN_MS ? 'soon' : '';
     el.style.setProperty('--stint', String(Math.min(1, elapsed / d)));
     el.style.setProperty('--list-order', String(-Math.floor(elapsed / 1000)));
     if (el.dataset.level !== level){
@@ -3816,6 +3900,10 @@
       if (tag) tag.textContent = level === 'over' ? 'BYTT NÅ' : level === 'due' ? 'BYTT' : '';
     }
   }
+
+  // Merker, forvarsel og byttelyd følger det byttetiden måler: utespillerne (tid på banen) eller
+  // innbytterne (ventetid). Ellers ville alle utespillere stått oransje hele kampen med få innbyttere.
+  function fieldMarksOn(){ return state.swapTimeBasis !== 'bench'; }
 
   function renderField(){
     els.field.innerHTML = '';
@@ -3910,21 +3998,32 @@
       var p = playerById(id);
       if (!p) return;
       var isChecked = multiMode && multiSelected.indexOf(id) !== -1;
+      var lv = benchLevel(benchElapsed(id, now));
       var el = document.createElement('div');
       el.className = 'token bench-token' + enterClassFor(id, 'bench') + (isChecked ? ' multi-checked' : '');
       el.dataset.id = id;
+      el.dataset.level = lv;
       el.innerHTML =
-        '<div class="avatar bench-avatar">' + escapeHtml(initials(p.name)) +
+        '<div class="avatar bench-avatar' + (lv ? ' time-up' : '') + '">' + escapeHtml(initials(p.name)) +
           rankBadgeHtml(rankBadges[id]) +
           goalBadgeHtml(id, goalBadges) +
+          (lv === 'over' ? '<div class="badge-warning overtime">⇅</div>' : lv === 'due' ? '<div class="badge-warning due">⇅</div>' : '') +
           (isChecked ? '<div class="badge-check">✓</div>' : '') +
         '</div>' +
         '<div class="label">' + escapeHtml(p.name) + '</div>' +
-        '<div class="stopwatch">' + formatMs(benchElapsed(id, now)) + '</div>';
+        '<div class="stopwatch' + (lv ? ' ' + lv : '') + '">' + formatMs(benchElapsed(id, now)) + '</div>';
       attachTokenEvents(el, id, 'bench');
       els.bench.appendChild(el);
     });
     applySelectionStyles();
+  }
+
+  // Innbytterens merke når ventetiden styrer: '' | 'due' (ventetiden er nådd) | 'over' (50 % over).
+  /** @param {number} waited @returns {''|'due'|'over'} */
+  function benchLevel(waited){
+    if (state.swapTimeBasis !== 'bench') return '';
+    var d = state.defaultDurationMs;
+    return waited >= d * OVERTIME_FACTOR ? 'over' : waited >= d ? 'due' : '';
   }
 
   // Full refresh of every time-dependent display (tokens, bench, match clock,
@@ -3934,6 +4033,7 @@
   function updateTimersOnly(){
     var now = nowTs();
     var keeper = keeperIdNow();
+    var marks = fieldMarksOn(), fieldMs = swapLimits().fieldMs;
     Array.prototype.forEach.call(els.field.querySelectorAll('.field-token'), function(el){
       var id = el.dataset.id;
       var elapsed = fieldElapsed(id, now);
@@ -3942,10 +4042,10 @@
       timerEl.textContent = formatMs(elapsed);
       // Keeperen foreslås aldri byttet, og skal derfor heller ikke få byttemerker, forvarsel eller byttelyd.
       var stintMs = id === keeper ? 0 : elapsed;
-      var timeUp = stintMs >= state.defaultDurationMs;
+      var timeUp = marks && stintMs >= state.defaultDurationMs;
       var farOver = timeUp && stintMs >= state.defaultDurationMs * OVERTIME_FACTOR;
-      paintStint(el, stintMs);
-      notePrewarn(id, stintMs);
+      paintStint(el, stintMs, marks ? state.defaultDurationMs : fieldMs, marks);
+      if (marks) notePrewarn(id, stintMs);
       timerEl.classList.toggle('overtime', farOver);
       timerEl.classList.toggle('due', timeUp && !farOver);
       avatarEl.classList.toggle('time-up', timeUp);
@@ -3971,7 +4071,35 @@
     });
     Array.prototype.forEach.call(els.bench.querySelectorAll('.bench-token'), function(el){
       var id = el.dataset.id;
-      el.querySelector('.stopwatch').textContent = formatMs(benchElapsed(id, now));
+      var waited = benchElapsed(id, now);
+      var sw = el.querySelector('.stopwatch');
+      sw.textContent = formatMs(waited);
+      var lv = benchLevel(waited);
+      if (!marks) notePrewarn(id, waited);
+      if (lv && !timeUpNotified[id]){
+        timeUpNotified[id] = true;
+        if (!spectatorCode) playTimeUpBeep();
+      }
+      if (el.dataset.level === lv) return;
+      el.dataset.level = lv;
+      sw.classList.toggle('due', lv === 'due');
+      sw.classList.toggle('over', lv === 'over');
+      var avatarEl = el.querySelector('.avatar');
+      avatarEl.classList.toggle('time-up', !!lv);
+      var badge = avatarEl.querySelector('.badge-warning');
+      if (lv && !badge){
+        badge = document.createElement('div');
+        badge.className = 'badge-warning';
+        badge.textContent = '⇅';
+        avatarEl.appendChild(badge);
+      } else if (!lv && badge){
+        badge.remove();
+        badge = null;
+      }
+      if (badge){
+        badge.classList.toggle('due', lv === 'due');
+        badge.classList.toggle('overtime', lv === 'over');
+      }
     });
     els.matchClock.textContent = formatMs(matchClockDisplayMs(now));
     var countdown = matchCountdownMs(now);
@@ -5192,13 +5320,96 @@
     }
   }
 
-  // Byttetid defaults to ~15% of kamptid, rounded up to the nearest whole
-  // minute (10 min match -> 2 min, 20 min -> 3 min) - live as "Kamptid" is
-  // changed. Byttetid stays freely adjustable afterwards, this is just the
-  // suggested starting point.
+  // Mens en ny økt settes opp følger byttetiden forslaget (kamptid, mål og antall innbyttere), helt
+  // til treneren endrer den selv. Kalles når noe av det endres.
   function applyMatchDurationSuggestion(){
-    modalDraft.swapMin = Math.min(30, Math.max(1, Math.ceil(modalDraft.matchMin * 0.15)));
+    if (modalDraft.setup && !modalDraft.swapTouched){
+      modalDraft.swapSec = suggestedSwapSec(modalDraft.matchMin, modalDraft.basis, modalRotationCounts().b);
+      if (modalSteps.swap) modalSteps.swap.refresh();
+    }
+    updateSwapBasisUI();
+  }
+  // Ventetid: 2 min ved kamper på 10 min eller kortere, ellers 3 min; med én innbytter 1 og 1:30
+  // (da blir det samme takt: ett bytte hvert minutt, eller hvert halvannet). Tid på banen: 3, 4 eller
+  // 5 min for kamper opptil 10, opptil 20 og over 20 min.
+  /** @param {number} matchMin @param {'field'|'bench'} basis @param {number} benchCount @returns {number} */
+  function suggestedSwapSec(matchMin, basis, benchCount){
+    if (basis === 'field') return matchMin <= 10 ? 180 : matchMin <= 20 ? 240 : 300;
+    if (benchCount === 1) return matchMin <= 10 ? 60 : 90;
+    return matchMin <= 10 ? 120 : 180;
+  }
+
+  // Byttetiden velges fra et rutenett: halve minutter opp til 3, hele minutter opp til 10, så hvert
+  // andre minutt opp til 30.
+  var SWAP_SEC_MIN = 30, SWAP_SEC_MAX = 1800;
+  /** @type {number[]} */
+  var SWAP_GRID = (function(){
+    var g = [], v;
+    for (v = 30; v <= 180; v += 30) g.push(v);
+    for (v = 240; v <= 600; v += 60) g.push(v);
+    for (v = 720; v <= 1800; v += 120) g.push(v);
+    return g;
+  })();
+  /** @param {number} sec @param {number} dir @returns {number} */
+  function swapGridStep(sec, dir){
+    if (dir > 0){
+      for (var i = 0; i < SWAP_GRID.length; i++) if (SWAP_GRID[i] > sec) return SWAP_GRID[i];
+      return SWAP_GRID[SWAP_GRID.length - 1];
+    }
+    for (var j = SWAP_GRID.length - 1; j >= 0; j--) if (SWAP_GRID[j] < sec) return SWAP_GRID[j];
+    return SWAP_GRID[0];
+  }
+  /** @param {number} sec @returns {string} */
+  function formatSwapSec(sec){ return Math.floor(sec / 60) + ':' + String(Math.round(sec % 60)).padStart(2, '0'); }
+  /** @param {number} sec @returns {number} */
+  function roundSwapSec(sec){
+    return SWAP_GRID.reduce(function(a, b){ return Math.abs(b - sec) < Math.abs(a - sec) ? b : a; });
+  }
+  // Hvor mange som roterer på banen (uten keeper) og sitter på benken i laget slik det står i
+  // innstillingsvinduet: det som er på banen nå, eller for et nytt lag navnene som er skrevet inn.
+  /** @returns {{n:number, b:number}} */
+  function modalRotationCounts(){
+    if (state.players.length > 0 && !(modalDraft.setup && state.onField.length === 0)){
+      var keeper = keeperIdNow();
+      return { n: state.onField.filter(function(id){ return id !== keeper; }).length, b: state.onBench.length };
+    }
+    var names = Array.prototype.filter.call(els.nameRows.querySelectorAll('.name-row input'), function(/** @type {HTMLInputElement} */ inp){ return inp.value.trim(); }).length;
+    return { n: modalDraft.fieldSize - (modalDraft.keeper ? 1 : 0), b: Math.max(0, names - modalDraft.fieldSize) };
+  }
+  /** @param {'field'|'bench'} basis @param {number} sec @param {{n:number, b:number}} c @returns {string} */
+  function swapBasisNote(basis, sec, c){
+    if (c.n <= 0 || c.b <= 0) return basis === 'bench'
+      ? 'Bytt når den som har ventet lengst, har ventet så lenge.'
+      : 'Bytt når en utespiller har vært inne så lenge.';
+    var other = formatMs(convertSwapMs(basis, sec * 1000, c.n, c.b));
+    var who = c.n + ' på banen og ' + c.b + (c.b === 1 ? ' innbytter' : ' innbyttere');
+    return basis === 'bench'
+      ? 'Med ' + who + ' er hver spiller da inne ca. ' + other + ' om gangen.'
+      : 'Med ' + who + ' venter innbytterne da ca. ' + other + '.';
+  }
+  function updateSwapBasisUI(){
+    var seg = qs('swapBasisSeg');
+    if (!seg) return;
+    Array.prototype.forEach.call(seg.children, function(/** @type {HTMLElement} */ btn){
+      btn.classList.toggle('active', btn.dataset.basis === modalDraft.basis);
+    });
+    qs('swapDurationQ').textContent = modalDraft.basis === 'bench' ? 'Hvor lenge en innbytter venter før bytte' : 'Tid før en utespiller er klar for bytte';
+    qs('swapBasisNote').textContent = swapBasisNote(modalDraft.basis, modalDraft.swapSec, modalRotationCounts());
+  }
+  /** @param {'field'|'bench'} basis */
+  function setModalSwapBasis(basis){
+    if (basis === modalDraft.basis) return;
+    var c = modalRotationCounts();
+    var from = modalDraft.basis;
+    modalDraft.basis = basis;
+    settingsDirty = true;
+    if (modalDraft.setup && !modalDraft.swapTouched){ applyMatchDurationSuggestion(); return; }
+    // Samme rytme, målt fra den andre siden: 1:30 på benken blir 4:30 på banen i 3v3 med én innbytter.
+    modalDraft.swapSec = c.n > 0 && c.b > 0
+      ? roundSwapSec(convertSwapMs(from, modalDraft.swapSec * 1000, c.n, c.b) / 1000)
+      : suggestedSwapSec(modalDraft.matchMin, basis, c.b);
     if (modalSteps.swap) modalSteps.swap.refresh();
+    updateSwapBasisUI();
   }
 
   // Nearest of the four Kampformat buttons (an odd saved size, e.g. 4, lands
@@ -5217,6 +5428,7 @@
     Array.prototype.forEach.call(qs('halvesSeg').children, function(btn){
       btn.classList.toggle('active', parseInt(btn.dataset.halves, 10) === modalDraft.halves);
     });
+    applyMatchDurationSuggestion();
   }
 
   /* ---------------- Match duration picker (tap the match clock) ---------------- */
@@ -5259,6 +5471,7 @@
       state.reorgUsesLastMatch = coachDefaults.reorgUsesLastMatch;
       state.swapSuggestionBasis = coachDefaults.swapSuggestionBasis;
       state.swapSuggestionBenchMode = coachDefaults.swapSuggestionBenchMode;
+      state.swapTimeBasis = coachDefaults.swapTimeBasis;
       state.homeTeamName = coachDefaults.homeTeamName;
       state.homeTeamAbbr = coachDefaults.homeTeamAbbr;
       state.hasKeeper = keeperDefaultFor(coachDefaults.fieldSize, coachDefaults.keeper);
@@ -5274,7 +5487,9 @@
     modalDraft.fieldSizeInit = state.fieldSize || 3;
     modalDraft.fieldSize = isFirstRun ? nearestFormat(modalDraft.fieldSizeInit) : modalDraft.fieldSizeInit;
     modalDraft.matchMin = modalDraft.matchMinInit = Math.max(1, Math.round(state.matchDurationMs / 60000));
-    modalDraft.swapMin = modalDraft.swapMinInit = Math.max(1, Math.round(state.defaultDurationMs / 60000));
+    modalDraft.swapSec = modalDraft.swapSecInit = Math.max(1, Math.round(state.defaultDurationMs / 1000));
+    modalDraft.swapTouched = false;
+    modalDraft.basis = modalDraft.basisInit = state.swapTimeBasis === 'bench' ? 'bench' : 'field';
 
     state.players.forEach(function(p, idx){
       addNameRow(p.id, p.name, idx+1, state.onField.indexOf(p.id) !== -1);
@@ -5305,6 +5520,8 @@
     updateModalFormatButtons();
     modalSteps.match.refresh(); modalSteps.swap.refresh();
     modalSteps.match.setLocked(!master); modalSteps.swap.setLocked(!master);
+    Array.prototype.forEach.call(qs('swapBasisSeg').children, function(/** @type {HTMLButtonElement} */ btn){ btn.disabled = !master; });
+    applyMatchDurationSuggestion();
     els.shareSessionToggle.checked = !!sessionCode;
     els.shareSessionRow.hidden = !master;
     els.choiceGroup.hidden = !master;
@@ -5338,6 +5555,7 @@
     els.transferOwnerRow.hidden = !transferTarget;
     els.joinedEmptyNote.hidden = !joinedEmpty;
     if (transferTarget) els.transferOwnerNote.textContent = 'Til enheten som ' + formatJoinedAgo(transferTarget.joinedAt);
+    updateUiModeUI();
   }
 
   /** @param {string|null} id @param {string} name @param {number} indexHint @param {boolean} [locked] @param {boolean} [fadeIn] @returns {HTMLElement} */
@@ -5595,9 +5813,17 @@
     els.registerScreen.classList.remove('open');
   }
 
+  function updateSettingsSwapBasisUI(){
+    Array.prototype.forEach.call(qs('settingsSwapBasisSeg').children, function(/** @type {HTMLElement} */ btn){
+      btn.classList.toggle('active', btn.dataset.basis === settingsDraftSwapBasis);
+    });
+    qs('settingsSwapBasisNote').textContent = settingsDraftSwapBasis === 'bench'
+      ? 'Ny økt foreslår ventetid: 2 min for kamper på 10 min eller kortere, ellers 3 min. Med én innbytter 1 og 1:30.'
+      : 'Ny økt foreslår tid på banen: 3 min for kamper på 10 min eller kortere, 4 min opptil 20 min, ellers 5 min.';
+  }
   function updateSettingsStepperUI(){
     homeSteps.match.refresh();
-    homeSteps.swap.refresh();
+    updateSettingsSwapBasisUI();
     Array.prototype.forEach.call(els.settingsFieldFormat.children, function(btn){
       btn.classList.toggle('active', parseInt(btn.dataset.size, 10) === settingsDraftFieldSize);
     });
@@ -5614,7 +5840,7 @@
     els.settingsHomeName.value = prefillTeamName || d.homeTeamName;
     els.settingsHomeAbbr.value = d.homeTeamAbbr;
     settingsDraftMatchDurationMin = Math.max(1, Math.round(d.matchDurationMs / 60000));
-    settingsDraftSwapDurationMin = Math.max(1, Math.round(d.defaultDurationMs / 60000));
+    settingsDraftSwapBasis = d.swapTimeBasis;
     // Kampformat is a coarse 4-option preset (see .settings-field-col in
     // index.html) - the real fieldSize can be any 1-11 via the in-app
     // innstillingsvindu's own number input, so an odd saved value (e.g. 4)
@@ -5638,6 +5864,7 @@
     els.settingsSavedNote.hidden = true;
     updateSettingsStorageNote();
     els.settingsScreen.classList.add('open');
+    updateUiModeUI();
   }
   function closeSettingsScreen(){
     els.settingsScreen.classList.remove('open');
@@ -5645,12 +5872,15 @@
   function saveSettingsScreen(){
     var name = els.settingsHomeName.value.trim() || 'Hjemmelag';
     var abbr = (els.settingsHomeAbbr.value.trim() || deriveAbbrFromName(name)).toUpperCase();
+    var d0 = loadCoachDefaults();
     /** @type {CoachDefaults} */
     var defaults = {
       homeTeamName: name,
       homeTeamAbbr: abbr,
       matchDurationMs: settingsDraftMatchDurationMin * 60000,
-      defaultDurationMs: settingsDraftSwapDurationMin * 60000,
+      // Byttetiden foreslås når en økt settes opp; bytter treneren mål her, følger et passende tall med.
+      defaultDurationMs: settingsDraftSwapBasis === d0.swapTimeBasis ? d0.defaultDurationMs : suggestedSwapSec(settingsDraftMatchDurationMin, settingsDraftSwapBasis, 0) * 1000,
+      swapTimeBasis: settingsDraftSwapBasis,
       fieldSize: settingsDraftFieldSize,
       rankByCumulative: els.settingsDefaultRankCumulative.checked,
       reorgUsesLastMatch: els.settingsDefaultReorgLastMatch.checked,
@@ -5814,6 +6044,12 @@
       // adminUser/local defaults stay as-is until onAuthStateChange fires -
       // signing out doesn't erase the local cache, it just stops updating it.
       updateSettingsStorageNote();
+    });
+    Array.prototype.forEach.call(qs('settingsSwapBasisSeg').children, function(/** @type {HTMLElement} */ btn){
+      btn.addEventListener('click', function(){
+        settingsDraftSwapBasis = btn.dataset.basis === 'field' ? 'field' : 'bench';
+        updateSettingsSwapBasisUI();
+      });
     });
     Array.prototype.forEach.call(els.settingsFieldFormat.children, function(btn){
       btn.addEventListener('click', function(){
@@ -6112,7 +6348,16 @@
     var rosterOp = { t: 'roster', players: newPlayers, keptIds: keptIds };
     // Only overwritten when actually changed - see modalDraft.
     if (modalDraft.matchMin !== modalDraft.matchMinInit) rosterOp.matchDurationMs = modalDraft.matchMin * 60000;
-    if (modalDraft.swapMin !== modalDraft.swapMinInit) rosterOp.defaultDurationMs = modalDraft.swapMin * 60000;
+    if (modalDraft.swapSec !== modalDraft.swapSecInit || modalDraft.basis !== modalDraft.basisInit) rosterOp.defaultDurationMs = modalDraft.swapSec * 1000;
+    if (modalDraft.basis !== modalDraft.basisInit){
+      rosterOp.swapTimeBasis = modalDraft.basis;
+      // Valget huskes som lagets standard (med tallet, som betyr noe annet i den andre modusen).
+      var cd = loadCoachDefaults();
+      cd.swapTimeBasis = modalDraft.basis;
+      cd.defaultDurationMs = modalDraft.swapSec * 1000;
+      saveCoachDefaults(cd);
+      if (isTeamAccountSignedIn()) upsertTeamSettings(adminUser.id, cd);
+    }
     if (modalDraft.fieldSize !== modalDraft.fieldSizeInit) rosterOp.fieldSize = modalDraft.fieldSize;
     if (modalDraft.setup){
       rosterOp.hasKeeper = modalDraft.keeper;
@@ -6164,6 +6409,7 @@
     });
     state.players = newPlayers.map(function(/** @type {Player} */ p){ return { id: p.id, name: p.name }; });
     if (typeof op.matchDurationMs === 'number'){ state.matchDurationMs = op.matchDurationMs; state.continueCount = 0; }
+    if (op.swapTimeBasis === 'field' || op.swapTimeBasis === 'bench') state.swapTimeBasis = op.swapTimeBasis;
     if (typeof op.defaultDurationMs === 'number'){
       state.defaultDurationMs = op.defaultDurationMs;
       resyncTimeUpNotified(); // lengre byttetid: byttelyden skal komme igjen på den nye tiden
@@ -6817,7 +7063,8 @@
   /** @param {number} now */
   function computeRotationPlan(now){
     var clock = matchClockElapsed(now), total = state.matchDurationMs;
-    var interval = Math.max(60000, state.defaultDurationMs);
+    var lim = swapLimits();
+    var interval = Math.max(60000, lim.fieldMs);
     var keeper = keeperIdNow();
     /** @type {Object<string, number>} */
     var played = {};
@@ -6826,24 +7073,33 @@
     state.players.forEach(function(p){ played[p.id] = currentPeriodFieldMs(p.id, now); });
     var field = state.onField.slice(), bench = state.onBench.slice();
     field.forEach(function(id){ stint[id] = fieldElapsed(id, now); });
+    // Ventetid på benken: samme sperre som «Neste bytte», så planen heller ikke setter inn igjen
+    // den som nettopp gikk ut. Med ventetid som mål er det den som styrer.
+    /** @type {Object<string, number>} */
+    var wait = {};
+    bench.forEach(function(id){ wait[id] = benchElapsed(id, now); });
     var rotating = field.filter(function(id){ return id !== keeper; });
     var t = clock;
     /** @type {{atMs:number, pairs:{out:string, in:string}[]}[]} */
     var changes = [];
     if (bench.length > 0 && rotating.length > 0){
       for (var guard = 0; guard < 200; guard++){
-        var longest = 0;
+        var longest = 0, waited = 0;
         rotating.forEach(function(id){ if (stint[id] > longest) longest = stint[id]; });
+        bench.forEach(function(id){ if (wait[id] > waited) waited = wait[id]; });
+        var need = lim.basis === 'bench' ? lim.benchMs - waited : Math.max(interval - longest, gateMs(lim) - waited);
         // Første bytte kan være nå (byttetiden er nådd); deretter minst et halvt minutt mellom.
-        var dt = guard === 0 ? Math.max(0, interval - longest) : Math.max(30000, interval - longest);
+        var dt = guard === 0 ? Math.max(0, need) : Math.max(30000, need);
         if (t + dt >= total - 30000) break; // ingen bytter det siste halve minuttet
         field.forEach(function(id){ played[id] += dt; stint[id] = (stint[id] || 0) + dt; });
+        bench.forEach(function(id){ wait[id] = (wait[id] || 0) + dt; });
         t += dt;
         rotating.sort(function(a, b){ return played[b] - played[a]; });
         bench.sort(function(a, b){ return played[a] - played[b]; });
         var pairs = [];
         for (var i = 0; i < bench.length && i < rotating.length; i++){
-          if (stint[rotating[i]] < interval * 0.75 || played[rotating[i]] <= played[bench[i]]) break;
+          var minStint = lim.basis === 'bench' ? gateMs(lim) : interval * 0.75;
+          if (stint[rotating[i]] < minStint || played[rotating[i]] <= played[bench[i]]) break;
           pairs.push({ out: rotating[i], in: bench[i] });
         }
         pairs.forEach(function(pair){
@@ -6851,6 +7107,7 @@
           field[field.indexOf(pair.out)] = pair.in;
           bench[bench.indexOf(pair.in)] = pair.out;
           stint[pair.in] = 0;
+          wait[pair.out] = 0;
         });
         if (pairs.length > 0) changes.push({ atMs: t, pairs: pairs });
       }
@@ -6897,12 +7154,20 @@
     }
     var due = computeSwapSuggestion(now);
     if (due) return { fieldId: due.fieldId, benchId: due.benchId, inMs: 0 };
+    var benchId = pickNextBench(now);
+    if (!benchId) return null;
+    var lim = swapLimits();
+    var waitLeft = (lim.basis === 'bench' ? lim.benchMs : gateMs(lim)) - longestBenchWait(now);
+    if (lim.basis === 'bench'){
+      var out = pickFieldOut(now, lim);
+      if (!out) return null;
+      return { fieldId: out, benchId: benchId, inMs: Math.max(1, waitLeft) };
+    }
     var keeper = keeperIdNow();
     var soonest = pickByMetric(state.onField.filter(function(id){ return id !== keeper; }), function(id){ return fieldElapsed(id, now); }, false, nextSwapPick.fieldId);
     if (!soonest) return null;
-    var benchId = pickNextBench(now);
-    if (!benchId) return null;
-    return { fieldId: soonest, benchId: benchId, inMs: Math.max(0, state.defaultDurationMs - fieldElapsed(soonest, now)) };
+    // Begge må være oppfylt: utespilleren har spilt byttetiden, og innbytteren har ventet sin del.
+    return { fieldId: soonest, benchId: benchId, inMs: Math.max(1, lim.fieldMs - fieldElapsed(soonest, now), waitLeft) };
   }
 
   /** @type {string} */
@@ -7140,6 +7405,7 @@
     }
     settingsDirty = true;
     renderAttendance();
+    applyMatchDurationSuggestion();
   }
   function renderStallList(){
     var box = qs('stallList');
@@ -7434,6 +7700,250 @@
       if (b) applyDesign(/** @type {HTMLElement} */ (b).dataset.designId || 'a');
     });
     renderDesignPicker();
+  }
+
+  /* ---------------- Enkel og avansert modus ---------------- */
+
+  // Per enhet, som design og lyd. Enkel skjuler det en ny trener ikke må ta stilling til
+  // (.adv-only i index.html, skjult med CSS på html[data-ui-mode="simple"]); de skjulte valgene
+  // beholder verdien sin. Første gang: enheter som har brukt appen før (har lagret kamp, lag,
+  // stall eller økt) får avansert, så ingen mister noe de bruker. Nye enheter får enkel.
+  var UI_MODE_KEY = 'spillerbytte_ui_mode_v1';
+  var MANUAL_HINT_KEY = 'spillerbytte_manual_hint_v1';
+  /** @returns {'simple'|'advanced'} */
+  function resolveUiMode(){
+    /** @type {string|null} */
+    var m = null;
+    try { m = localStorage.getItem(UI_MODE_KEY); } catch(e){}
+    if (m !== 'simple' && m !== 'advanced'){
+      var used = false;
+      try {
+        used = [STORAGE_KEY, COACH_DEFAULTS_KEY, ROSTER_KEY, SESSION_CODE_KEY].some(function(k){ return localStorage.getItem(k) !== null; });
+      } catch(e){}
+      m = used ? 'advanced' : 'simple';
+      try {
+        localStorage.setItem(UI_MODE_KEY, m);
+        // Boblen «Ny her?» er for nye enheter.
+        if (used) localStorage.setItem(MANUAL_HINT_KEY, '1');
+      } catch(e){}
+    }
+    document.documentElement.setAttribute('data-ui-mode', m);
+    return m === 'simple' ? 'simple' : 'advanced';
+  }
+  /** @returns {'simple'|'advanced'} */
+  function uiMode(){
+    return document.documentElement.getAttribute('data-ui-mode') === 'simple' ? 'simple' : 'advanced';
+  }
+  /** @param {'simple'|'advanced'} m */
+  function setUiMode(m){
+    document.documentElement.setAttribute('data-ui-mode', m);
+    try { localStorage.setItem(UI_MODE_KEY, m); } catch(e){}
+    updateUiModeUI();
+    if (els.manualScreen && els.manualScreen.classList.contains('open')){ manualShowAll = m === 'advanced'; renderManual(); }
+  }
+  // Skjulte valg som avviker fra standard: hint-linjen sier fra, så enkel modus ikke skjuler noe treneren har valgt.
+  /** @returns {number} */
+  function hiddenChangesInDefaults(){
+    var n = 0;
+    if (settingsDraftSwapBasis !== 'bench') n++;
+    if (settingsDraftKeeper !== 'auto') n++;
+    if (els.settingsDefaultRankCumulative.checked) n++;
+    if (!els.settingsDefaultReorgLastMatch.checked) n++;
+    if (els.settingsDefaultSwapBasisCumulative.checked) n++;
+    if (els.settingsDefaultSwapBenchByPlaytime.checked) n++;
+    if (!soundPref('prewarn')) n++;
+    return n;
+  }
+  /** @returns {number} */
+  function hiddenChangesInSession(){
+    var n = 0;
+    if (modalDraft.basis !== 'bench') n++;
+    if (modalDraft.setup && modalDraft.keeper !== keeperDefaultFor(modalDraft.fieldSize, 'auto')) n++;
+    if (els.rankByCumulativeToggle.checked) n++;
+    if (!els.reorgLastMatchToggle.checked) n++;
+    if (els.swapSuggestionBasisToggle.checked) n++;
+    if (els.swapSuggestionBenchModeToggle.checked) n++;
+    return n;
+  }
+  /** @param {number} n @returns {string} */
+  function advHintText(n){
+    return 'Flere valg finnes i avansert modus.' + (n > 0 ? ' ' + (n === 1 ? 'Ett skjult valg er endret' : n + ' skjulte valg er endret') + ' fra standard, og gjelder fortsatt.' : '');
+  }
+  function updateUiModeUI(){
+    var m = uiMode();
+    Array.prototype.forEach.call(qs('uiModeSeg').children, function(/** @type {HTMLElement} */ btn){
+      btn.classList.toggle('active', btn.dataset.modePick === m);
+      btn.setAttribute('aria-pressed', String(btn.dataset.modePick === m));
+    });
+    qs('uiModeNote').textContent = m === 'simple'
+      ? 'Viser det du trenger for å spille kamp. Resten har gode standardvalg. Gjelder denne enheten.'
+      : 'Viser alle valg. Gjelder denne enheten.';
+    if (m === 'simple'){
+      if (els.settingsScreen.classList.contains('open')) qs('settingsAdvHintText').textContent = advHintText(hiddenChangesInDefaults());
+      if (els.settingsModal.classList.contains('open')) qs('modalAdvHintText').textContent = advHintText(hiddenChangesInSession());
+    }
+  }
+
+  /* ---------------- Bruksanvisning ---------------- */
+
+  // Kort og enkelt. m: 's' vises i enkel modus, 'a' bare med «Vis alt» (merket «avansert»).
+  // Symbolforklaringen står i index.html (#manualSymbols), så banens egne merker vises i hvert design.
+  var MANUAL_INTRO = 'Trenerappen holder styr på hvem som er på banen og på benken, og hvor lenge. Den sier fra når det er tid for å bytte, så alle får omtrent like mye spilletid.';
+  var MANUAL_STEPS = [
+    ['Sett opp laget', 'Trykk Trenerappen og Ny økt. Kryss av hvem som er med i dag. Velg kamptid, format og byttetid.', 'Skriv inn stallen under Innstillinger én gang, så slipper du å skrive navn før hver kamp.'],
+    ['Start klokka', 'Trykk ▶ Start. Kampklokka og alle spillerklokkene går.', 'Trykk på kampklokka for å endre kamptiden.'],
+    ['Bytt', 'Når det er tid, står det over benken hvem som bør bytte. Trykk Bytt.', 'Du kan også dra en innbytter oppå en utespiller.'],
+    ['Mål og angre', 'Trykk på tallet ved klokka for å gi mål. Gjorde du feil? Trykk Angre.', 'Hold inne på tallet for å fjerne et mål.'],
+    ['Avslutt', 'Trykk Avslutt. Du ser resultat og spilletid, og kan lagre kampen.', 'Spiller dere flere kamper, velger du «Kampslutt, ny kamp». Da følger spilletiden med.']
+  ];
+  /** @type {Array<{t:string, items:Array<Array<string>>}>} */
+  var MANUAL_SECTIONS = [
+    { t: 'Hjemskjermen', items: [
+      ['s', 'Fortsett kampen', 'Står øverst når en kamp er i gang. Ett trykk, så er du tilbake.'],
+      ['s', 'Trenerappen', 'Start en ny økt, fortsett den du har, eller bli med i en annens økt med kode.'],
+      ['s', 'Myntkast', 'Kast mynt om avspark eller banehalvdel.'],
+      ['s', 'Mitt lag og Historikk', 'Logg inn for å ha lagets valg på flere telefoner. Lagrede kamper finner du i Historikk.']
+    ]},
+    { t: 'Kampen', items: [
+      ['s', 'Kampklokka', 'Trykk ▶ Start og Pause. Trykk på klokka for å endre kamptiden. Det lille tallet viser hvor mye som er igjen.'],
+      ['s', 'Spillerklokkene', 'Alle har sin egen klokke, på banen og på benken. Trykk på en spiller for å se spilletiden.'],
+      ['s', 'Bytte', 'Dra en innbytter oppå en utespiller. Eller trykk den ene, så den andre.'],
+      ['s', 'Neste bytte', 'Over benken står hvem appen foreslår. Trykk Bytt, så er det gjort. Står det en tid, er det så lenge til neste bytte.'],
+      ['s', 'multiBytte', 'Bytt flere på en gang. Trykk multiBytte, velg like mange inn og ut, og bekreft.'],
+      ['s', 'Plan', 'Viser hvem som går ut og inn resten av kampen, og hvor mye hver ender med å spille.'],
+      ['s', 'Mål', 'Trykk på tallet ved klokka. Ved eget mål velger du hvem som skåret. Hold inne for å fjerne et mål.'],
+      ['s', 'Angre', 'Etter hver handling står Angre nederst i noen sekunder. ↩ øverst angrer flere steg.'],
+      ['s', 'Størst forskjell', 'Linjen under Neste bytte viser forskjellen mellom den som har spilt mest og den som har spilt minst.']
+    ]},
+    { t: 'Denne kampen (⚙)', items: [
+      ['s', 'Spillere i dag', 'Trykk navnene fra stallen på dem som er med. Du kan også skrive inn nye.'],
+      ['s', 'Kamptid', 'Hvor lang kampen er. Velg den når du setter opp økten, senere ved å trykke på klokka.'],
+      ['s', 'Byttetid', 'Hvor ofte dere bytter. Appen foreslår en tid ut fra kamptid og hvor mange som sitter på benken.'],
+      ['a', 'Byttetid måler', 'Ventetid: bytt når innbytteren har ventet så lenge. Best med få på benken, som 3v3 og 5v5. Tid på banen: bytt når en utespiller har spilt så lenge. Best med mange på benken.'],
+      ['s', 'Format og omganger', '3v3, 5v5, 7v7 og så videre. Med to omganger stopper klokka ved pausen.'],
+      ['a', 'Keeper', 'Følger formatet: 3v3 uten keeper, 5v5 og større med. Kan overstyres.'],
+      ['a', 'Kampoppførsel', 'Fire valg: skal spilletiden telles for denne kampen, eller for alle kampene i økten?'],
+      ['s', 'Korriger tid', 'Glemte du å stoppe klokka? Her trekker du fra tiden i etterkant.'],
+      ['a', 'Bytteplan, cup og eksport', 'Planen for resten av kampen, kampprogrammet på cup, og spilletid som tekst du kan kopiere.']
+    ]},
+    { t: 'Innstillinger', items: [
+      ['s', 'Enkel eller avansert', 'Enkel viser det du trenger for å spille kamp. Avansert viser alle valg.'],
+      ['s', 'Utseende', 'Fem design. Velg det du ser best ute på banekanten.'],
+      ['s', 'Stall og lagnavn', 'Skriv inn alle spillerne én gang. Da krysser du bare av hvem som er med.'],
+      ['s', 'Lagets standarder', 'Kamptid, format og omganger som en ny økt starter med.'],
+      ['a', 'Kampoppførsel', 'Velg «alle kamper i økten» på cup, så jevner spilletiden seg ut over dagen.'],
+      ['s', 'Skjerm og lyd', 'Hold skjermen våken, fløyte ved pause og slutt, og pip når det er tid for å bytte. Lyd krever at skjermen er på.'],
+      ['a', 'Forvarsel', 'Et kort pip 30 sekunder før det er tid for å bytte.']
+    ]},
+    { t: 'Kampslutt', items: [
+      ['s', 'Avslutt', 'Viser resultat og spilletid for alle i kampen.'],
+      ['s', 'Lagre i Historikk', 'Tar vare på resultat og spilletid til senere.'],
+      ['s', 'Spilte minst først', 'De som spilte minst, starter neste kamp på banen.'],
+      ['s', 'Kampslutt, ny kamp', 'Ny kamp med samme lag. Spilletiden fra tidligere kamper i økten følger med (T).'],
+      ['s', 'Avslutt økten', 'Starter helt på nytt. Spilletid og mål nullstilles.']
+    ]},
+    { t: 'Del med andre', items: [
+      ['s', 'Medtrener', 'Slå på Del økt under ⚙. Send kode, lenke eller QR. Dere ser og styrer den samme kampen.'],
+      ['s', 'Foreldre', 'En egen lenke som bare viser kampen. Den kan aldri endre noe.'],
+      ['a', 'Tilgang', 'Velg om medtreneren kan endre eller bare se. Du kan også gi økten videre til en annen.']
+    ]},
+    { t: 'Cup', items: [
+      ['a', 'Cup-oppsett', 'Legg inn kampene med klokkeslett og motstander. Appen teller ned til neste kamp og viser spilletiden for hele dagen.']
+    ]}
+  ];
+  var manualStep = 0;
+  var manualShowAll = false;
+  /** @type {Object<string, boolean>} */
+  var manualOpen = {};
+
+  function renderManual(){
+    qs('manualIntro').textContent = MANUAL_INTRO;
+    var s = MANUAL_STEPS[manualStep];
+    var last = manualStep === MANUAL_STEPS.length - 1;
+    qs('manualStep').innerHTML =
+      '<div class="manual-step-main"><span class="manual-step-n">' + (manualStep + 1) + '</span><div class="manual-step-text">' +
+        '<p class="manual-step-t">' + escapeHtml(s[0]) + '</p><p class="manual-step-x">' + escapeHtml(s[1]) + '</p><p class="manual-step-tip">' + escapeHtml(s[2]) + '</p></div></div>' +
+      '<div class="manual-dots" aria-hidden="true">' + MANUAL_STEPS.map(function(_, i){ return '<i class="' + (i === manualStep ? 'on' : '') + '"></i>'; }).join('') + '</div>' +
+      '<div class="manual-step-nav"><button type="button" class="manual-step-btn ghost" data-manual-step="-1"' + (manualStep === 0 ? ' disabled' : '') + '>Forrige</button>' +
+        '<button type="button" class="manual-step-btn" data-manual-step="1">' + (last ? 'Se alle valg' : 'Neste') + '</button></div>';
+    Array.prototype.forEach.call(qs('manualModeSeg').children, function(/** @type {HTMLElement} */ btn){
+      var on = (btn.dataset.manualAll === '1') === manualShowAll;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-pressed', String(on));
+    });
+    var hidden = 0;
+    qs('manualSections').innerHTML = MANUAL_SECTIONS.map(function(sec, i){
+      var items = sec.items.filter(function(it){ if (it[0] === 'a' && !manualShowAll){ hidden++; return false; } return true; });
+      if (!items.length) return '';
+      var open = !!manualOpen['s' + i];
+      return '<div class="settings-group-card fold manual-fold" data-open="' + open + '">' +
+        '<button type="button" class="fold-h" data-manual-sec="s' + i + '" aria-expanded="' + open + '"><span class="fold-text"><span class="fold-t">' + escapeHtml(sec.t) + '</span>' +
+        '<span class="fold-s">' + items.length + (items.length === 1 ? ' punkt' : ' punkter') + '</span></span><span class="chev" aria-hidden="true"></span></button>' +
+        '<div class="fold-b"><div class="fold-in">' + items.map(function(it){
+          return '<div class="manual-item"><p class="manual-item-t">' + escapeHtml(it[1]) + (it[0] === 'a' ? '<span class="manual-adv">avansert</span>' : '') + '</p><p class="manual-item-x">' + escapeHtml(it[2]) + '</p></div>';
+        }).join('') + '</div></div></div>';
+    }).join('');
+    var note = qs('manualHiddenNote');
+    note.textContent = hidden ? hidden + ' avanserte valg er skjult. Trykk «Vis alt» for å se dem.' : '';
+    note.hidden = !hidden;
+  }
+  /** @param {string} [section] 'symbols' åpner rett på symbolforklaringen */
+  function openManual(section){
+    manualShowAll = uiMode() === 'advanced';
+    dismissManualHint();
+    renderManual();
+    var sym = qs('manualSymbols');
+    sym.dataset.open = String(section === 'symbols');
+    sym.querySelector('.fold-h').setAttribute('aria-expanded', String(section === 'symbols'));
+    els.manualScreen.classList.add('open');
+    var body = qs('manualBody');
+    body.scrollTop = 0;
+    if (section === 'symbols') setTimeout(function(){ body.scrollTop = Math.max(0, sym.offsetTop - body.offsetTop - 12); }, 0);
+  }
+  function closeManual(){ els.manualScreen.classList.remove('open'); }
+  function dismissManualHint(){
+    try { localStorage.setItem(MANUAL_HINT_KEY, '1'); } catch(e){}
+    qs('manualHint').hidden = true;
+  }
+  function updateManualHint(){
+    var seen = true;
+    try { seen = localStorage.getItem(MANUAL_HINT_KEY) === '1'; } catch(e){}
+    qs('manualHint').hidden = seen;
+  }
+  function initManual(){
+    els.manualScreen = qs('manualScreen');
+    qs('manualCloseBtn').addEventListener('click', closeManual);
+    qs('launcherManualBtn').addEventListener('click', function(){ openManual(); });
+    qs('manualHintOpenBtn').addEventListener('click', function(){ openManual(); });
+    qs('manualHintCloseBtn').addEventListener('click', dismissManualHint);
+    els.manualScreen.addEventListener('click', function(e){
+      var t = /** @type {HTMLElement} */ (e.target).closest('button');
+      if (!t) return;
+      if (t.dataset.manualStep){
+        var d = parseInt(t.dataset.manualStep, 10);
+        if (d > 0 && manualStep === MANUAL_STEPS.length - 1){
+          var title = qs('manualAllTitle'), body = qs('manualBody');
+          body.scrollTop = Math.max(0, title.offsetTop - body.offsetTop - 8);
+          return;
+        }
+        manualStep = Math.max(0, Math.min(MANUAL_STEPS.length - 1, manualStep + d));
+        renderManual();
+      } else if (t.dataset.manualAll){
+        manualShowAll = t.dataset.manualAll === '1';
+        renderManual();
+      } else if (t.dataset.manualSec){
+        manualOpen[t.dataset.manualSec] = !manualOpen[t.dataset.manualSec];
+        var fold = /** @type {HTMLElement} */ (t.closest('.fold'));
+        fold.dataset.open = String(!!manualOpen[t.dataset.manualSec]);
+        t.setAttribute('aria-expanded', fold.dataset.open);
+      } else if (t.classList.contains('fold-h')){
+        var f = /** @type {HTMLElement} */ (t.closest('.fold'));
+        var open = f.dataset.open !== 'true';
+        f.dataset.open = String(open);
+        t.setAttribute('aria-expanded', String(open));
+      }
+    });
+    updateManualHint();
   }
 
   /* ---------------- Hjemskjerm: rett inn i kampen ---------------- */
@@ -7753,7 +8263,7 @@
   // etter at koden har satt den utenfra.
   /**
    * @param {HTMLElement} host
-   * @param {{label:string, unit:string, min:number, max:number, step?:number, get:() => number, set:(v:number) => void}} cfg
+   * @param {{label:string, unit:string, min:number, max:number, step?:number, format?:(v: number) => string, next?:(v: number, dir: number) => number, get:() => number, set:(v:number) => void}} cfg
    * @returns {{refresh: () => void, setLocked: (locked: boolean) => void}}
    */
   function setupNumStep(host, cfg){
@@ -7770,7 +8280,7 @@
     var hold;
     /** @param {number} dir */
     function draw(dir){
-      valEl.textContent = String(cfg.get());
+      valEl.textContent = cfg.format ? cfg.format(cfg.get()) : String(cfg.get());
       btns[0].disabled = locked || cfg.get() <= cfg.min;
       btns[1].disabled = locked || cfg.get() >= cfg.max;
       if (dir && CHOICE_CAN_ANIMATE && choiceMs(1)){
@@ -7781,7 +8291,9 @@
     /** @param {number} d @returns {boolean} */
     function step(d){
       if (locked) return false;
-      var before = cfg.get(), next = Math.max(cfg.min, Math.min(cfg.max, before + d * (cfg.step || 1)));
+      var st = cfg.step || 1, before = cfg.get();
+      // Et tall utenfor rutenettet (f.eks. 1:40 lagret før halve minutter) lander på nærmeste steg.
+      var next = Math.max(cfg.min, Math.min(cfg.max, cfg.next ? cfg.next(before, d) : d > 0 ? Math.floor(before / st) * st + st : Math.ceil(before / st) * st - st));
       if (next === before) return false;
       cfg.set(next);
       draw(d);
@@ -7824,19 +8336,14 @@
       set: function(v){ modalDraft.matchMin = v; settingsDirty = true; applyMatchDurationSuggestion(); }
     });
     modalSteps.swap = setupNumStep(els.swapDurationStep, {
-      label: 'Byttetid', unit: 'min', min: 1, max: 30,
-      get: function(){ return modalDraft.swapMin; },
-      set: function(v){ modalDraft.swapMin = v; settingsDirty = true; }
+      label: 'Byttetid', unit: 'min', min: SWAP_SEC_MIN, max: SWAP_SEC_MAX, format: formatSwapSec, next: swapGridStep,
+      get: function(){ return modalDraft.swapSec; },
+      set: function(v){ modalDraft.swapSec = v; modalDraft.swapTouched = true; settingsDirty = true; updateSwapBasisUI(); }
     });
     homeSteps.match = setupNumStep(els.settingsMatchDurationStep, {
       label: 'Kamptid', unit: 'min', min: 1, max: 180,
       get: function(){ return settingsDraftMatchDurationMin; },
       set: function(v){ settingsDraftMatchDurationMin = v; }
-    });
-    homeSteps.swap = setupNumStep(els.settingsSwapDurationStep, {
-      label: 'Byttetid', unit: 'min', min: 1, max: 30,
-      get: function(){ return settingsDraftSwapDurationMin; },
-      set: function(v){ settingsDraftSwapDurationMin = v; }
     });
     manualSteps.match = setupNumStep(els.manualMinStep, {
       label: 'Minutter', unit: 'min', min: 0, max: 180,
@@ -7881,6 +8388,12 @@
         updateModalFormatButtons();
       });
     });
+    Array.prototype.forEach.call(qs('swapBasisSeg').children, function(/** @type {HTMLElement} */ btn){
+      btn.addEventListener('click', function(){ setModalSwapBasis(btn.dataset.basis === 'field' ? 'field' : 'bench'); });
+    });
+    // Antall innbyttere avgjør forslaget: følg med når navn skrives, fjernes eller hentes fra stallen.
+    els.nameRows.addEventListener('input', applyMatchDurationSuggestion);
+    els.nameRows.addEventListener('click', function(){ setTimeout(applyMatchDurationSuggestion, 0); });
     Array.prototype.forEach.call(qs('halvesSeg').children, function(/** @type {HTMLElement} */ btn){
       btn.addEventListener('click', function(){
         modalDraft.halves = btn.dataset.halves === '2' ? 2 : 1;
@@ -7896,6 +8409,7 @@
   }
 
   function init(){
+    resolveUiMode(); // før noe lagres, så en ny enhet ikke ser ut som en brukt
     els.field = qs('field');
     els.fieldWrap = qs('field-wrap');
     els.bench = qs('bench');
@@ -8051,7 +8565,6 @@
     els.matchDurationStep = qs('matchDurationStep');
     els.swapDurationStep = qs('swapDurationStep');
     els.settingsMatchDurationStep = qs('settingsMatchDurationStep');
-    els.settingsSwapDurationStep = qs('settingsSwapDurationStep');
     els.choiceGroup = qs('choiceGroup');
     els.choiceFold = qs('choiceFold');
     els.choiceFoldBtn = qs('choiceFoldBtn');
@@ -8130,8 +8643,6 @@
     els.exportCopyBtn = qs('exportCopyBtn');
     els.legendBtn = qs('legendBtn');
     els.settingsLegendBtn = qs('settingsLegendBtn');
-    els.legendModal = qs('legendModal');
-    els.legendCloseBtn = qs('legendCloseBtn');
     els.infoPopupModal = qs('infoPopupModal');
     els.infoPopupTitle = qs('infoPopupTitle');
     els.infoPopupText = qs('infoPopupText');
@@ -8509,9 +9020,12 @@
     });
     els.exportCloseBtn.addEventListener('click', function(){ els.exportModal.classList.remove('open'); });
     initMatchExtras();
-    els.legendBtn.addEventListener('click', function(){ els.legendModal.classList.add('open'); });
-    els.settingsLegendBtn.addEventListener('click', function(){ els.legendModal.classList.add('open'); });
-    els.legendCloseBtn.addEventListener('click', function(){ els.legendModal.classList.remove('open'); });
+    els.legendBtn.addEventListener('click', function(){ openManual('symbols'); });
+    els.settingsLegendBtn.addEventListener('click', function(){ openManual(); });
+    document.addEventListener('click', function(e){
+      var b = /** @type {HTMLElement} */ (e.target).closest('[data-mode-pick]');
+      if (b) setUiMode(/** @type {HTMLElement} */ (b).dataset.modePick === 'simple' ? 'simple' : 'advanced');
+    });
     // Avslutt økten repurposes its info-btn as a cancel "×" while armed -
     // this map lets the one generic click handler below know, by the
     // button's own id, to disarm instead of opening the info popup.
@@ -8998,6 +9512,7 @@
     initCoinFlip();
     initAccountAndSettings();
     initDesignPicker();
+    initManual();
 
     updateFrameFit();
     applyRealViewportHeight();

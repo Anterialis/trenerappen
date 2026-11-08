@@ -205,7 +205,7 @@ window.__t = {
   renderHistoryList, openHistoryScreen, openGoalPlayerModal, renderMatchHistorySummary, renderEndMatchSummary, escapeHtml, resetMatch,
   createNewSession, joinSession, loadState, forgottenReset, commitDurationPickerValue, openDurationPicker, saveOpponent, showMatchSummaryThen,
   archiveInProgressMatch, leaveSession, currentPeriodFieldMs, cumulativeFieldMs, handleTap, ensureAudioUnlocked, loadCoachDefaults,
-  computeRotationPlan, computeNextSwap, renderMatchPanels, openEndSheet, computeSeasonStats, buildReportText, startSpectator, fieldFormationRows, keeperIdNow, suggestNextKeeper, applyDesign, currentDesign, isValidSessionCode, renderPlanModal, renderCupModal, cupNextMatch, checkMatchAlarms, isSpectator(){ return !!spectatorCode; }, saveSettings, openShareSheet, buildTimelineHtml, get lastMatchSummary(){ return lastMatchSummary; }, get viewCode(){ return sessionViewCode; }, saveMatchToHistory, buildHistoryArchiveEntry, computeMatchScoreAndPlayerMs,
+  computeRotationPlan, computeNextSwap, swapLimits, renderMatchPanels, openEndSheet, computeSeasonStats, buildReportText, startSpectator, fieldFormationRows, keeperIdNow, suggestNextKeeper, applyDesign, currentDesign, isValidSessionCode, renderPlanModal, renderCupModal, cupNextMatch, checkMatchAlarms, isSpectator(){ return !!spectatorCode; }, saveSettings, openShareSheet, buildTimelineHtml, get lastMatchSummary(){ return lastMatchSummary; }, get viewCode(){ return sessionViewCode; }, saveMatchToHistory, buildHistoryArchiveEntry, computeMatchScoreAndPlayerMs,
   setHistoryCache(l){ historyListCache = l; historyListLoading = false; },
   get els(){ return els; }
 };

@@ -416,6 +416,11 @@ html[data-design]:not([data-design="a"]) .bench-avatar{ background:var(--ui-shee
 html[data-design]:not([data-design="a"]) .bench-token .label{ color:var(--ui-ink); }
 html[data-design]:not([data-design="a"]) .stopwatch{ color:var(--ui-muted); }
 html[data-design]:not([data-design="a"]) .bench-token.next-in .avatar{ outline-color:var(--ui-accent); }
+/* Ventetiden er nådd: ring og farget tid på innbytteren (merket ⇅ er skjult i disse designene) */
+html[data-design]:not([data-design="a"]) .bench-token[data-level="due"] .bench-avatar{ box-shadow:0 0 0 3px var(--ui-warn); }
+html[data-design]:not([data-design="a"]) .bench-token[data-level="over"] .bench-avatar{ box-shadow:0 0 0 3px var(--ui-danger); }
+html[data-design]:not([data-design="a"]) .stopwatch.due{ color:var(--ui-warn); }
+html[data-design]:not([data-design="a"]) .stopwatch.over{ color:var(--ui-danger); }
 
 /* Banen: tilstand med form og tekst, lesbart mot gresset */
 html[data-design]:not([data-design="a"]) .pitch-lines rect,
@@ -634,3 +639,60 @@ html[data-design="e"] .bench-token .stopwatch{ margin:0; font-weight:600; }
   html[data-design="e"] #viewport-frame:not(.desktop-preview) #field-wrap{ flex-basis:66%; }
   html[data-design="e"] #viewport-frame:not(.desktop-preview) #bench-wrap{ flex-basis:34%; }
 }
+
+/* ---------- Enkel og avansert modus (html[data-ui-mode], per enhet) ----------
+   .adv-only skjules i enkel modus, .simple-only (hint-linjen) vises bare der.
+   !important: flere av radene veksles også med el.hidden og har egen display. */
+html[data-ui-mode="simple"] .adv-only{ display:none !important; }
+html:not([data-ui-mode="simple"]) .simple-only{ display:none !important; }
+.adv-hint{ display:flex; flex-direction:column; align-items:flex-start; gap:4px; margin:0 4px 22px; }
+#settingsModal .adv-hint{ margin:16px 4px 4px; }
+.adv-hint-text{ margin:0; font-size:12px; line-height:1.4; color:var(--ui-muted, rgba(255,255,255,.55)); }
+.adv-hint-btn{ background:none; border:0; padding:6px 0; font:inherit; font-size:13.5px; font-weight:700; color:var(--accent); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+
+/* ---------- Hjemskjermens bunn: «Bruksanvisning · v2.5» ---------- */
+.launcher-meta{ display:flex; flex-direction:column; align-items:center; gap:6px; margin-top:6px; }
+.launcher-meta-row{ display:flex; align-items:center; justify-content:center; }
+.launcher-meta .launcher-version{ margin:0; }
+.launcher-meta .launcher-manual{ color:rgba(255,255,255,.55); }
+.launcher-meta-dot{ font-size:11px; color:rgba(255,255,255,.3); }
+.manual-hint{ display:flex; align-items:center; margin:2px 0 0; border-radius:12px; background:var(--accent); color:var(--accent-ink); box-shadow:0 6px 18px rgba(0,0,0,.3); }
+.manual-hint[hidden]{ display:none; }
+.manual-hint button{ background:none; border:0; font:inherit; color:inherit; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.manual-hint-open{ padding:7px 4px 7px 12px; font-size:12.5px; font-weight:500; }
+.manual-hint-x{ padding:7px 11px 7px 8px; font-size:16px; line-height:1; font-weight:700; opacity:.7; }
+@media (orientation: landscape) and (max-height: 500px){
+  #viewport-frame:not(.desktop-preview) .launcher-meta{ grid-column:2; grid-row:5; justify-self:center; margin-top:2px; }
+}
+
+/* ---------- Bruksanvisning (#manualScreen) ---------- */
+#manualScreen{ z-index:315; } /* over Innstillinger (.history-screen, 310), som den åpnes fra */
+.manual-intro{ margin:0 4px 18px; font-size:14px; line-height:1.45; color:var(--ui-ink); }
+.manual-step{ padding:14px; display:flex; flex-direction:column; align-items:stretch; gap:12px; }
+.manual-step-main{ display:flex; gap:12px; align-items:flex-start; min-height:96px; width:100%; }
+.manual-step-n{ font-size:40px; font-weight:800; line-height:1; color:var(--ui-accent); font-variant-numeric:tabular-nums; min-width:28px; }
+.manual-step-text{ display:flex; flex-direction:column; gap:4px; min-width:0; }
+.manual-step-t{ margin:0; font-size:17px; font-weight:700; color:var(--ui-ink); }
+.manual-step-x{ margin:0; font-size:14px; line-height:1.45; color:var(--ui-ink); }
+.manual-step-tip{ margin:0; font-size:12.5px; line-height:1.4; color:var(--ui-muted); }
+.manual-dots{ display:flex; gap:6px; justify-content:center; }
+.manual-dots i{ width:7px; height:7px; border-radius:4px; background:var(--ui-line); transition:width .2s ease; }
+.manual-dots i.on{ width:20px; background:var(--ui-accent); }
+.manual-step-nav{ display:flex; justify-content:space-between; gap:10px; width:100%; }
+.manual-step-btn{ flex:1; min-height:42px; border:0; border-radius:12px; font:inherit; font-size:14.5px; font-weight:700; background:var(--ui-accent); color:var(--ui-accent-ink); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.manual-step-btn.ghost{ background:var(--ui-sheet-2); color:var(--ui-ink); }
+.manual-step-btn:disabled{ opacity:.35; cursor:default; }
+.manual-mode-seg{ margin:0 0 10px; display:flex; }
+.manual-sections{ display:flex; flex-direction:column; gap:8px; }
+.manual-fold{ margin-top:8px; }
+.manual-sections .manual-fold{ margin-top:0; }
+.manual-item{ padding:10px 14px; border-top:1px solid var(--ui-line); }
+.manual-item-t{ margin:0; font-size:14px; font-weight:700; color:var(--ui-ink); }
+.manual-item-x{ margin:2px 0 0; font-size:13px; line-height:1.4; color:var(--ui-muted); }
+.manual-adv{ display:inline-block; margin-left:7px; padding:0 5px; border:1px solid currentColor; border-radius:4px; font-size:9.5px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--ui-warn); vertical-align:2px; }
+.manual-legend{ padding:12px 14px 4px; border-top:1px solid var(--ui-line); }
+.manual-legend .legend-list{ margin:0 0 10px; }
+.manual-screen .legend-text{ color:var(--ui-ink); }
+.manual-hidden-note{ margin-top:10px; }
+.manual-hidden-note[hidden]{ display:none; }
+.manual-screen .legend-swatch:not(.warning):not(.check){ background:var(--ui-sheet-2); color:var(--ui-ink); }

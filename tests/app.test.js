@@ -975,7 +975,25 @@ test('A2 registrering: lagnavn og forkortelse overskrives ikke av kappløp', asy
   assert.strictEqual(be.tables.team_settings.u2.home_team_name, 'Sandefjord BK');
   assert.strictEqual(A.t.loadCoachDefaults().homeTeamName, 'Sandefjord BK');
   assert.strictEqual(A.t.loadCoachDefaults().homeTeamAbbr, 'SB', 'forkortelse skal følge lagnavnet');
+  const ex = be.tables.team_settings.u2.extras || {};
+  assert.strictEqual(ex.swapTimeBasis, 'bench', 'ny konto: hva byttetiden måler, ligger på kontoen');
+  assert.strictEqual(ex.swapDurationMs, 180000);
   A.close();
+});
+test('A2b innlogging henter hva byttetiden måler; en konto uten valget beholder tid på banen', async () => {
+  for (const [extras, basis, ms] of [[{ swapTimeBasis: 'bench', swapDurationMs: 90000 }, 'bench', 90000], [{}, 'field', 120000]]) {
+    const be = makeBackend();
+    be.tables.team_settings.u1 = { user_id: 'u1', home_team_name: 'Brann', home_team_abbr: 'BRA', match_duration_ms: 900000, default_duration_ms: 120000, field_size: 3, extras };
+    const A = loadApp(be, {});
+    await sleep(5);
+    A.els().accountLoginEmail.value = 'a@b.no'; A.els().accountLoginPassword.value = 'x';
+    A.click('accountLoginBtn');
+    await sleep(30);
+    assert.strictEqual(A.t.loadCoachDefaults().homeTeamName, 'Brann', 'raden er hentet');
+    assert.strictEqual(A.t.loadCoachDefaults().swapTimeBasis, basis);
+    assert.strictEqual(A.t.loadCoachDefaults().defaultDurationMs, ms);
+    A.close();
+  }
 });
 test('A3 utlogging midt i henting krasjer ikke', async () => {
   const be = makeBackend();
@@ -1082,7 +1100,7 @@ test('K3 lengre byttetid underveis: byttelyden kommer på den nye tiden', async 
   A.t.togglePlayPause();
   A.adv(2 * MIN + 1000); A.t.renderAll();
   A.click('settingsBtn');
-  const plus = A.q('#swapDurationStep button[data-d="1"]'); plus.click(); plus.click();
+  const plus = A.q('#swapDurationStep button[data-d="1"]'); for (let i = 0; i < 3; i++) plus.click(); // 2:30, 3:00, 4:00
   A.click('settingsOkBtn');
   assert.strictEqual(A.t.state.defaultDurationMs, 4 * MIN);
   A.adv(2 * MIN - 30000); A.t.renderAll();
@@ -1316,6 +1334,160 @@ test('Y12 Neste bytte oppdateres straks etter et bytte, også når klokka står'
   A.close();
 });
 
+// ---------- BYTTETID: BANE ELLER BENK (1C 2B 3B 4A 5A) ----------
+// 3v3 med én innbytter, som i cupen.
+function cup3v3(extra) {
+  const t0 = 1800000000000, ids = ['p1', 'p2', 'p3', 'p4'];
+  return Object.assign({
+    players: ids.map((id, i) => ({ id, name: ['Ola', 'Kari', 'Per', 'Liv'][i] })),
+    onField: ['p1', 'p2', 'p3'], onBench: ['p4'],
+    fieldTimers: { p1: { baseElapsedMs: 0, sinceTs: t0 }, p2: { baseElapsedMs: 0, sinceTs: t0 }, p3: { baseElapsedMs: 0, sinceTs: t0 } },
+    benchTimers: { p4: { baseElapsedMs: 0, sinceTs: t0 } }
+  }, extra);
+}
+test('W1 tid på banen: den som nettopp gikk ut, foreslås ikke straks inn igjen', async () => {
+  const A = await bootK(cup3v3({ defaultDurationMs: 2 * MIN }));
+  assert.strictEqual(A.t.state.swapTimeBasis, 'field', 'økt uten valget måler tid på banen, som før');
+  A.t.togglePlayPause(); A.adv(2 * MIN + 1000); A.t.renderAll();
+  const first = A.t.computeNextSwap(A.clock.t);
+  assert.strictEqual(first.inMs, 0, 'første bytte er klart');
+  A.click('nextSwapBtn'); A.t.renderAll();
+  const next = A.t.computeNextSwap(A.clock.t);
+  assert.ok(next.inMs > 30000, 'neste bytte venter til innbytteren har sittet sin del (2:00 × 1/3), ikke straks: ' + next.inMs);
+  assert.ok(!A.els().nextSwapBar.classList.contains('ready'), 'banneren er ikke grønn rett etter byttet');
+  A.adv(41000); A.t.renderAll();
+  assert.strictEqual(A.t.computeNextSwap(A.clock.t).inMs, 0, 'klart etter 40 s');
+  A.close();
+});
+test('W2 ventetid: byttet er klart når innbytteren har ventet byttetiden, og merket står på benken', async () => {
+  const A = await bootK(cup3v3({ swapTimeBasis: 'bench', defaultDurationMs: 90000, matchDurationMs: 15 * MIN }));
+  assert.strictEqual(A.t.swapLimits().fieldMs, 270000, '1:30 på benken = 4:30 på banen i 3v3 med én innbytter');
+  A.t.togglePlayPause(); A.adv(89000); A.t.renderAll();
+  assert.ok(A.t.computeNextSwap(A.clock.t).inMs > 0, 'ikke klart før 1:30');
+  A.adv(2000); A.t.renderAll();
+  const n = A.t.computeNextSwap(A.clock.t);
+  assert.strictEqual(n.inMs, 0); assert.strictEqual(n.benchId, 'p4');
+  const benchEl = A.q('#bench [data-id="p4"]');
+  assert.strictEqual(benchEl.dataset.level, 'due', 'innbytteren er merket');
+  assert.ok(benchEl.querySelector('.stopwatch').classList.contains('due'));
+  assert.ok(benchEl.querySelector('.badge-warning'), '⇅ på innbytteren');
+  assert.strictEqual(A.qa('#field .badge-warning').length, 0, 'ingen merker på utespillerne');
+  const out = n.fieldId;
+  A.click('nextSwapBtn'); A.t.renderAll();
+  const m = A.t.computeNextSwap(A.clock.t);
+  assert.ok(m.inMs > 85000, 'neste bytte om ca. 1:30');
+  assert.strictEqual(m.benchId, out);
+  assert.notStrictEqual(m.fieldId, 'p4', 'den som nettopp kom inn, går ikke ut igjen');
+  const plan = A.t.computeRotationPlan(A.clock.t);
+  assert.ok(plan.changes.length >= 2 && plan.changes[1].atMs - plan.changes[0].atMs >= 85000, 'bytteplanen følger samme rytme');
+  A.close();
+});
+test('W3 ventetid: byttelyd når innbytteren når tiden, ikke når utespillerne passerer den', async () => {
+  const A = await bootK(cup3v3({ swapTimeBasis: 'bench', defaultDurationMs: 2 * MIN, matchDurationMs: 15 * MIN }));
+  A.t.togglePlayPause(); A.adv(2 * MIN - 1000); A.t.renderAll();
+  const before = A.w.__audio.tones;
+  A.adv(2000); A.t.renderAll();
+  assert.strictEqual(A.w.__audio.tones - before, 2, 'ett dobbeltpip ved 2:00 på benken');
+  A.t.performSwap('p1', 'p4'); A.t.saveState(); A.t.renderAll();
+  const after = A.w.__audio.tones;
+  A.adv(10000); A.t.renderAll();
+  assert.strictEqual(A.w.__audio.tones - after, 0, 'ingen lyd for utespillerne som står over 2:00');
+  A.close();
+});
+test('W4 bryteren regner om tallet og huskes som lagets standard', async () => {
+  const A = await bootK(cup3v3({ swapTimeBasis: 'bench', defaultDurationMs: 90000 }));
+  A.click('settingsBtn');
+  assert.strictEqual(A.q('#swapDurationStep b').textContent, '1:30');
+  assert.ok(/4:30/.test(A.q('#swapBasisNote').textContent), A.q('#swapBasisNote').textContent);
+  A.q('#swapBasisSeg [data-basis="field"]').click();
+  assert.strictEqual(A.q('#swapDurationStep b').textContent, '4:00', 'samme rytme målt på banen (4:30), på nærmeste valg');
+  A.click('settingsOkBtn');
+  assert.strictEqual(A.t.state.swapTimeBasis, 'field');
+  assert.strictEqual(A.t.state.defaultDurationMs, 240000);
+  assert.strictEqual(A.t.loadCoachDefaults().swapTimeBasis, 'field');
+  assert.strictEqual(A.t.loadCoachDefaults().defaultDurationMs, 240000);
+  A.click('settingsBtn');
+  A.q('#swapDurationStep button[data-d="-1"]').click();
+  assert.strictEqual(A.q('#swapDurationStep b').textContent, '3:00');
+  A.q('#swapDurationStep button[data-d="-1"]').click();
+  assert.strictEqual(A.q('#swapDurationStep b').textContent, '2:30', 'halve minutter under 3');
+  A.close();
+});
+test('W5 nye enheter måler ventetid, lagrede lag og økter beholder tid på banen', async () => {
+  const be = makeBackend();
+  const N = loadApp(be, {});
+  await sleep(5);
+  assert.strictEqual(N.t.loadCoachDefaults().swapTimeBasis, 'bench');
+  assert.strictEqual(N.t.loadCoachDefaults().defaultDurationMs, 180000);
+  N.close();
+  const G = loadApp(be, { storage: { [KEYS.defaults]: JSON.stringify({ defaultDurationMs: 120000 }) } });
+  await sleep(5);
+  assert.strictEqual(G.t.loadCoachDefaults().swapTimeBasis, 'field', '2 min lagret før 2.6.0 betyr fortsatt 2 min på banen');
+  assert.strictEqual(G.t.normalizeState(team()).swapTimeBasis, 'field');
+  assert.strictEqual(G.t.normalizeState(team({ swapTimeBasis: 'bench' })).swapTimeBasis, 'bench');
+  G.close();
+});
+
+test('W6 byttetiden: halve minutter til 3, hele til 10, så hvert andre minutt', async () => {
+  const A = await bootK(cup3v3({ swapTimeBasis: 'bench', defaultDurationMs: 30000 }));
+  A.click('settingsBtn');
+  const plus = A.q('#swapDurationStep button[data-d="1"]'), minus = A.q('#swapDurationStep button[data-d="-1"]');
+  const seen = [A.q('#swapDurationStep b').textContent];
+  for (let i = 0; i < 18; i++) { plus.click(); seen.push(A.q('#swapDurationStep b').textContent); }
+  assert.deepStrictEqual(seen, ['0:30','1:00','1:30','2:00','2:30','3:00','4:00','5:00','6:00','7:00','8:00','9:00','10:00','12:00','14:00','16:00','18:00','20:00','22:00']);
+  for (let i = 0; i < 6; i++) minus.click();
+  assert.strictEqual(A.q('#swapDurationStep b').textContent, '10:00');
+  minus.click();
+  assert.strictEqual(A.q('#swapDurationStep b').textContent, '9:00', 'ned fra 10 går til 9');
+  A.close();
+});
+test('W7 ny økt foreslår byttetid ut fra kamptid, mål og antall innbyttere, til treneren endrer den', async () => {
+  const be = makeBackend();
+  const A = loadApp(be, {});
+  await sleep(5);
+  A.t.openSettings(true);
+  const val = () => A.q('#swapDurationStep b').textContent;
+  const setMatch = (min) => { while (A.t.state && +A.q('#matchDurationStep b').textContent > min) A.q('#matchDurationStep button[data-d="-1"]').click(); while (+A.q('#matchDurationStep b').textContent < min) A.q('#matchDurationStep button[data-d="1"]').click(); };
+  const typeNames = (names) => { const inputs = A.qa('#nameRows input'); names.forEach((n, i) => { inputs[i].value = n; inputs[i].dispatchEvent(new A.w.Event('input', { bubbles: true })); }); };
+  setMatch(10);
+  typeNames(['Ola', 'Kari', 'Per', 'Liv']);
+  assert.strictEqual(val(), '1:00', '3v3, én innbytter, 10 min');
+  setMatch(15);
+  assert.strictEqual(val(), '1:30', '3v3, én innbytter, 15 min');
+  typeNames(['Ola', 'Kari', 'Per', 'Liv', 'Nils']);
+  assert.strictEqual(val(), '3:00', 'to innbyttere, over 10 min');
+  setMatch(10);
+  assert.strictEqual(val(), '2:00', 'to innbyttere, 10 min');
+  A.q('#swapBasisSeg [data-basis="field"]').click();
+  assert.strictEqual(val(), '3:00', 'tid på banen, 10 min');
+  setMatch(20); assert.strictEqual(val(), '4:00');
+  setMatch(25); assert.strictEqual(val(), '5:00');
+  A.q('#swapDurationStep button[data-d="1"]').click();
+  assert.strictEqual(val(), '6:00');
+  setMatch(10);
+  assert.strictEqual(val(), '6:00', 'forslaget overstyrer ikke det treneren har valgt');
+  A.t.saveSettings();
+  assert.strictEqual(A.t.state.defaultDurationMs, 360000);
+  assert.strictEqual(A.t.state.swapTimeBasis, 'field');
+  A.close();
+});
+
+test('W8 stor benk (flere innbyttere enn på banen): første bytte kommer på byttetiden, ikke senere', async () => {
+  for (const basis of ['field', 'bench']) {
+    const ids = ['p1','p2','p3','p4','p5','p6','p7'], t0 = 1800000000000;
+    const A = await bootK({ players: ids.map(id => ({ id, name: 'Spiller ' + id })), onField: ids.slice(0, 3), onBench: ids.slice(3),
+      fieldTimers: Object.fromEntries(ids.slice(0, 3).map(i => [i, { baseElapsedMs: 0, sinceTs: t0 }])), benchTimers: Object.fromEntries(ids.slice(3).map(i => [i, { baseElapsedMs: 0, sinceTs: t0 }])),
+      defaultDurationMs: 2 * MIN, matchDurationMs: 20 * MIN, swapTimeBasis: basis });
+    A.t.togglePlayPause(); A.adv(2 * MIN - 2000); A.t.renderAll();
+    assert.ok(A.t.computeNextSwap(A.clock.t).inMs > 0, basis + ': ikke før tiden');
+    A.adv(3000); A.t.renderAll();
+    assert.strictEqual(A.t.computeNextSwap(A.clock.t).inMs, 0, basis + ': klart ved 2:00');
+    const plan = A.t.computeRotationPlan(A.clock.t);
+    assert.ok(plan.changes.length > 0 && plan.changes[0].atMs - A.t.matchClockElapsed(A.clock.t) < 1000, basis + ': bytteplanen bytter nå');
+    A.close();
+  }
+});
+
 // ---------- VALG FØR CUPEN (1A 2A 3B 4A 5A 7A 8A) ----------
 test('Z1 glemt kampslutt: arket spør «Har kampen sluttet?» (klokka går videre)', async () => {
   const A = await bootK({ matchDurationMs: 10 * MIN });
@@ -1377,7 +1549,8 @@ test('Y14 ny deling starter som Kun les: medtreneren kan ikke endre før eieren 
   const A = loadApp(be, { storage: { [KEYS.state]: team(), [KEYS.dev]: 'devA' } });
   await sleep(5);
   let code; A.t.createNewSession(c => { code = c; });
-  await sleep(25);
+  // Vent på raden i stedet for fast tid: under full last tok det av og til mer enn 25 ms.
+  for (let i = 0; i < 100 && !(code && be.tables.sessions[code]); i++) await sleep(5);
   assert.strictEqual(be.tables.sessions[code].data.shareEditable, false, 'raden er Kun les fra start');
   assert.strictEqual(A.t.canEdit(), true, 'eieren kan alltid endre');
   const B = loadApp(be, { storage: { [KEYS.dev]: 'devB' } });
@@ -1391,6 +1564,122 @@ test('Y14 ny deling starter som Kun les: medtreneren kan ikke endre før eieren 
   await sleep(40);
   assert.strictEqual(B.t.canEdit(), true, 'etter Redigering kan medtreneren endre');
   A.close(); B.close();
+});
+
+test('EA1 modus: ny enhet starter i enkel med boble, brukt enhet i avansert, og valget huskes', async () => {
+  const be = makeBackend();
+  const N = loadApp(be);
+  await sleep(5);
+  assert.strictEqual(N.w.document.documentElement.getAttribute('data-ui-mode'), 'simple');
+  assert.strictEqual(N.w.localStorage.getItem('spillerbytte_ui_mode_v1'), 'simple');
+  assert.strictEqual(N.q('#manualHint').hidden, false, 'boblen «Ny her?» vises på ny enhet');
+  N.close();
+  // Alt som viser at enheten er brukt før, gir avansert, og boblen vises ikke.
+  for (const storage of [{ [KEYS.state]: team() }, { spillerbytte_roster_v1: '["Ola"]' }, { [KEYS.defaults]: '{}' }, { [KEYS.code]: 'K7M2QX' }]) {
+    const U = loadApp(be, { storage });
+    await sleep(5);
+    assert.strictEqual(U.w.document.documentElement.getAttribute('data-ui-mode'), 'advanced', Object.keys(storage)[0]);
+    assert.strictEqual(U.q('#manualHint').hidden, true);
+    U.close();
+  }
+  // Et lagret valg vinner over gjetningen.
+  const S = loadApp(be, { storage: { [KEYS.state]: team(), spillerbytte_ui_mode_v1: 'simple' } });
+  await sleep(5);
+  assert.strictEqual(S.w.document.documentElement.getAttribute('data-ui-mode'), 'simple');
+  S.close();
+});
+
+test('EA2 modus: avanserte valg er merket, bryteren bytter, og hint-linjen teller skjulte valg som er endret', async () => {
+  const be = makeBackend();
+  const A = loadApp(be, { storage: { [KEYS.defaults]: JSON.stringify({ rankByCumulative: true, reorgUsesLastMatch: true, swapTimeBasis: 'field' }), spillerbytte_ui_mode_v1: 'simple' } });
+  await sleep(5);
+  const adv = ['#keeperRow', '#choiceGroup', '#openPlanBtn', '#openCupBtn', '#exportBtn', '#shareModeRow', '#transferOwnerRow', '.swap-basis-col'];
+  adv.forEach(sel => assert.ok(A.q(sel).classList.contains('adv-only'), sel + ' er avansert'));
+  ['#settingsSwapBasisSeg', '#settingsKeeperSeg', '#settingsDefaultRankCumulative', '#settingsPrewarnToggle'].forEach(sel => assert.ok(A.q(sel).closest('.adv-only'), sel + ' ligger i en avansert del'));
+  ['#settingsHalvesSeg', '#settingsFieldFormat', '#settingsSwapSoundToggle', '#shareSessionToggle', '#legendBtn', '#designPicker'].forEach(sel => assert.ok(!A.q(sel).closest('.adv-only'), sel + ' er med i enkel modus'));
+  A.click('settingsTile');
+  await sleep(5);
+  assert.ok(A.open('settingsScreen'));
+  assert.ok(A.q('#uiModeSeg [data-mode-pick="simple"]').classList.contains('active'));
+  assert.ok(/2 skjulte valg er endret/.test(A.q('#settingsAdvHintText').textContent), A.q('#settingsAdvHintText').textContent);
+  A.q('#settingsScreen .adv-hint-btn').click();
+  assert.strictEqual(A.w.document.documentElement.getAttribute('data-ui-mode'), 'advanced');
+  assert.strictEqual(A.w.localStorage.getItem('spillerbytte_ui_mode_v1'), 'advanced');
+  assert.ok(A.q('#uiModeSeg [data-mode-pick="advanced"]').classList.contains('active'));
+  A.q('#uiModeSeg [data-mode-pick="simple"]').click();
+  assert.strictEqual(A.w.document.documentElement.getAttribute('data-ui-mode'), 'simple');
+  A.close();
+  // Denne kampen: standardvalg gir ingen «endret»-tekst.
+  const B = loadApp(be, { storage: { [KEYS.state]: team({ swapTimeBasis: 'bench' }), spillerbytte_ui_mode_v1: 'simple' } });
+  await sleep(5);
+  B.t.openSettings(false);
+  assert.strictEqual(B.q('#modalAdvHintText').textContent, 'Flere valg finnes i avansert modus.');
+  B.close();
+});
+
+test('BA1 bruksanvisning: åpnes fra hjemskjermen, steg, Vis alt, og symbolforklaringen fra ⚙', async () => {
+  const be = makeBackend();
+  const A = loadApp(be, { storage: { [KEYS.state]: team(), spillerbytte_ui_mode_v1: 'simple' } });
+  await sleep(5);
+  assert.strictEqual(A.q('#legendModal'), null, 'det gamle symbolvinduet er borte');
+  A.click('launcherManualBtn');
+  assert.ok(A.open('manualScreen'));
+  assert.ok(A.q('#manualIntro').textContent.length > 40);
+  assert.ok(/Sett opp laget/.test(A.q('#manualStep').textContent));
+  assert.ok(A.q('#manualStep [data-manual-step="-1"]').disabled, 'Forrige er av på første steg');
+  for (let i = 0; i < 4; i++) A.q('#manualStep [data-manual-step="1"]').click();
+  assert.ok(/Avslutt/.test(A.q('.manual-step-t').textContent));
+  assert.strictEqual(A.q('#manualStep [data-manual-step="1"]').textContent, 'Se alle valg');
+  // Enkel modus: ingen avanserte punkter, men en linje som sier at de finnes.
+  assert.strictEqual(A.qa('#manualSections .manual-adv').length, 0);
+  assert.ok(/avanserte valg er skjult/.test(A.q('#manualHiddenNote').textContent));
+  const titles = A.qa('#manualSections .fold-t').map(e => e.textContent);
+  assert.ok(!titles.includes('Cup'), 'Cup er bare avansert');
+  A.q('#manualModeSeg [data-manual-all="1"]').click();
+  assert.ok(A.qa('#manualSections .manual-adv').length >= 8);
+  assert.ok(A.qa('#manualSections .fold-t').map(e => e.textContent).includes('Cup'));
+  assert.strictEqual(A.q('#manualHiddenNote').hidden, true);
+  const sec = A.q('#manualSections .fold-h');
+  sec.click();
+  assert.strictEqual(sec.closest('.fold').dataset.open, 'true');
+  A.click('manualCloseBtn');
+  assert.ok(!A.open('manualScreen'));
+  // Fra ⚙: rett på symbolene. Fra Innstillinger: fra toppen.
+  A.t.openSettings(false);
+  A.click('legendBtn');
+  assert.ok(A.open('manualScreen'));
+  assert.strictEqual(A.q('#manualSymbols').dataset.open, 'true');
+  assert.ok(A.qa('#manualSymbols .legend-row').length >= 6);
+  A.click('manualCloseBtn');
+  A.click('settingsLegendBtn');
+  assert.strictEqual(A.q('#manualSymbols').dataset.open, 'false');
+  A.close();
+  // Avansert modus viser alt fra start.
+  const B = loadApp(be, { storage: { [KEYS.state]: team() } });
+  await sleep(5);
+  B.click('launcherManualBtn');
+  assert.ok(B.q('#manualModeSeg [data-manual-all="1"]').classList.contains('active'));
+  assert.ok(B.qa('#manualSections .manual-adv').length >= 8);
+  B.close();
+});
+
+test('BA2 boblen «Ny her?»: åpner bruksanvisningen, eller forsvinner med ×, og kommer ikke igjen', async () => {
+  const be = makeBackend();
+  const A = loadApp(be);
+  await sleep(5);
+  assert.strictEqual(A.q('#manualHint').hidden, false);
+  A.click('manualHintOpenBtn');
+  assert.ok(A.open('manualScreen'));
+  assert.strictEqual(A.q('#manualHint').hidden, true);
+  const stored = A.w.localStorage.getItem('spillerbytte_manual_hint_v1');
+  A.close();
+  assert.strictEqual(stored, '1');
+  const B = loadApp(be);
+  await sleep(5);
+  B.click('manualHintCloseBtn');
+  assert.strictEqual(B.q('#manualHint').hidden, true);
+  assert.ok(!B.open('manualScreen'));
+  B.close();
 });
 
 test('V1 versjonen stemmer i app.js og sw.js, og alle filer i APP_SHELL finnes', async () => {

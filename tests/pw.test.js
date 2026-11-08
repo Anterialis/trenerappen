@@ -418,7 +418,7 @@ for (const design of ['a', 'b', 'c', 'd', 'e']) {
     const br = await webkit.launch();
     for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 568, height: 320 }]) {
       const page = await openHome(br, srv, design, viewport, true);
-      const ids = ['#accountBtn', '#launcherResumeBtn', '#launcherTile', '#coinTile', '#settingsTile', '#historyTile', '#launcherVersionBtn'];
+      const ids = ['#accountBtn', '#launcherResumeBtn', '#launcherTile', '#coinTile', '#settingsTile', '#historyTile', '#launcherManualBtn', '#launcherVersionBtn'];
       const rects = {};
       for (const sel of ids) {
         const r = rects[sel] = await rectOf(page, sel);
@@ -619,6 +619,123 @@ test('L1 små iPhoner: benken har plass til en hel rad i alle design, og Angre-s
     await page.evaluate(() => { document.getElementById('undoToast').classList.add('show'); });
     const pe = await page.evaluate(() => [getComputedStyle(document.getElementById('undoToast')).pointerEvents, getComputedStyle(document.getElementById('undoToastBtn')).pointerEvents]);
     assert.deepStrictEqual(pe, ['none', 'auto'], d + ': stripen slipper trykk gjennom, knappen fanger');
+    await ctx.close();
+  }
+  await b.close(); srv.close();
+});
+test('L2 ventetid: innbytterens byttemerke synes i alle design, og bryteren står under Byttetid', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const b = await webkit.launch();
+  const shots = process.env.SHOTS;
+  for (const d of ['a', 'b', 'c', 'd', 'e']) {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    const ids = ['p1','p2','p3','p4'];
+    const st = team({ players: ids.map(i => ({ id: i, name: 'Spiller ' + i })), onField: ids.slice(0, 3), onBench: ['p4'], fieldSize: 3,
+      swapTimeBasis: 'bench', defaultDurationMs: 60000,
+      fieldTimers: Object.fromEntries(ids.slice(0, 3).map(i => [i, { baseElapsedMs: 200000, sinceTs: Date.now() }])), benchTimers: { p4: { baseElapsedMs: 70000, sinceTs: Date.now() } } });
+    await page.addInitScript(([k, s, dd]) => { if (!localStorage.getItem(k)) { localStorage.setItem(k, JSON.stringify(s)); localStorage.setItem('spillerbytte_design_v1', dd); localStorage.setItem('spillerbytte_tips_seen_v1', '{"swap":1,"goal":1,"due":1}'); } }, [KEYS.state, st, d]);
+    await page.goto(srv.url); await page.click('#launcherResumeBtn'); await sleep(800);
+    const m = await page.evaluate(() => {
+      const tok = document.querySelector('#bench [data-id="p4"]');
+      const badge = tok.querySelector('.badge-warning');
+      return { level: tok.dataset.level, badge: badge ? getComputedStyle(badge).display : 'none', ring: getComputedStyle(tok.querySelector('.avatar')).boxShadow,
+        sw: getComputedStyle(tok.querySelector('.stopwatch')).color, swPlain: getComputedStyle(document.querySelector('#bench .label')).color,
+        fieldBadges: Array.from(document.querySelectorAll('#field .badge-warning')).length, fieldLevels: Array.from(document.querySelectorAll('#field .field-token')).map(e => e.dataset.level).join('') };
+    });
+    assert.strictEqual(m.level, 'due', d);
+    assert.ok(m.badge !== 'none' || /rgb/.test(m.ring), d + ': merket eller ringen synes (' + m.badge + ', ' + m.ring + ')');
+    assert.strictEqual(m.fieldBadges + m.fieldLevels.length, 0, d + ': utespillerne er umerket');
+    if (shots) await page.screenshot({ path: path.join(shots, 'benk-' + d + '.png') });
+    await page.click('#settingsBtn'); await sleep(400);
+    const seg = await page.evaluate(() => { const r = document.getElementById('swapBasisSeg').getBoundingClientRect(); return { w: r.width, h: r.height, note: document.getElementById('swapBasisNote').textContent }; });
+    assert.ok(seg.w > 150 && seg.h > 20 && /3:00/.test(seg.note), d + ': ' + JSON.stringify(seg));
+    if (shots) { await page.locator('#swapBasisSeg').scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(shots, 'innst-' + d + '.png') }); }
+    await page.click('#settingsModal .info-btn[data-info="swapBasis"]'); await sleep(300);
+    const pop = await page.evaluate(() => { const m = document.getElementById('infoPopupModal'); const r = document.getElementById('infoPopupText').getBoundingClientRect(); return { open: m.classList.contains('open'), h: r.height, title: document.getElementById('infoPopupTitle').textContent }; });
+    assert.ok(pop.open && pop.h > 100 && /Ventetid/.test(pop.title), d + ': ' + JSON.stringify(pop));
+    if (shots) await page.screenshot({ path: path.join(shots, 'info-' + d + '.png') });
+    await ctx.close();
+  }
+  await b.close(); srv.close();
+});
+test('L3 lagets standarder: byttetid måler ventetid eller tid på banen, med forklaring bak i-knappen', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const b = await webkit.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
+  const page = await ctx.newPage();
+  await page.goto(srv.url); await sleep(500);
+  await page.click('#settingsTile'); await sleep(400);
+  // Ny enhet er i enkel modus: målet er skjult til avansert er slått på.
+  assert.strictEqual(await page.locator('#settingsSwapBasisSeg').isVisible(), false, 'skjult i enkel modus');
+  await page.click('#uiModeSeg [data-mode-pick="advanced"]'); await sleep(100);
+  await page.locator('#settingsSwapBasisSeg').scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => ({ active: document.querySelector('#settingsSwapBasisSeg .active').dataset.basis, note: document.getElementById('settingsSwapBasisNote').textContent }));
+  assert.strictEqual(before.active, 'bench');
+  assert.ok(/1:30/.test(before.note), before.note);
+  await page.click('#settingsSwapBasisSeg [data-basis="field"]');
+  assert.ok(/5 min/.test(await page.locator('#settingsSwapBasisNote').textContent()));
+  assert.strictEqual(await page.evaluate(() => document.querySelector('#settingsSwapBasisSeg .active').dataset.basis), 'field');
+  await sleep(400);
+  if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'lag-standard.png') });
+  await page.click('#settingsScreen .info-btn[data-info="swapBasis"]'); await sleep(300);
+  assert.ok(await page.locator('#infoPopupText').isVisible(), 'forklaringen vises over innstillingene');
+  await b.close(); srv.close();
+});
+test('L4 enkel modus og bruksanvisning: riktige deler skjules, og bruksanvisningen ser riktig ut i alle design', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const b = await webkit.launch();
+  const shots = process.env.SHOTS;
+  for (const d of ['a', 'b', 'c', 'd', 'e']) {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
+    const page = await ctx.newPage();
+    await page.addInitScript((dd) => { if (!localStorage.getItem('__seed')) { localStorage.setItem('__seed', '1'); localStorage.setItem('spillerbytte_design_v1', dd); } }, d);
+    await page.goto(srv.url); await sleep(500);
+    // Hjemskjermen: «Bruksanvisning · v2.5» og boblen for nye.
+    assert.ok(await page.locator('#launcherManualBtn').isVisible());
+    assert.ok(await page.locator('#manualHint').isVisible(), 'boblen vises på ny enhet');
+    const mb = await page.locator('#launcherManualBtn').boundingBox(), vb = await page.locator('#launcherVersionBtn').boundingBox();
+    assert.ok(Math.abs(mb.y - vb.y) < 4, 'på samme linje som versjonen');
+    if (shots) await page.screenshot({ path: path.join(shots, 'hjem-' + d + '.png') });
+    // Innstillinger i enkel modus.
+    await page.click('#settingsTile'); await sleep(400);
+    for (const sel of ['#settingsKeeperSeg', '#settingsDefaultRankCumulative', '#settingsPrewarnToggle']) {
+      assert.strictEqual(await page.locator(sel).evaluate(el => !!el.closest('.adv-only') && getComputedStyle(el.closest('.adv-only')).display === 'none'), true, sel + ' skjult');
+    }
+    assert.ok(await page.locator('#settingsScreen .adv-hint').isVisible(), 'hint-linjen vises');
+    assert.ok(await page.locator('#settingsHalvesSeg').isVisible());
+    if (shots) await page.screenshot({ path: path.join(shots, 'innst-enkel-' + d + '.png') });
+    // Bruksanvisningen fra Innstillinger, oppå skjermen.
+    await page.locator('#settingsLegendBtn').scrollIntoViewIfNeeded();
+    await page.click('#settingsLegendBtn'); await sleep(450);
+    assert.ok(await page.locator('#manualStep').isVisible());
+    const covered = await page.evaluate(() => { const r = document.getElementById('manualStep').getBoundingClientRect(); const el = document.elementFromPoint(r.left + r.width / 2, r.top + 10); return !!el.closest('#manualScreen'); });
+    assert.ok(covered, 'bruksanvisningen ligger oppå Innstillinger');
+    const noScrollX = await page.evaluate(() => { const b = document.getElementById('manualBody'); return b.scrollWidth <= b.clientWidth + 1; });
+    assert.ok(noScrollX, 'ingen sidelengs scrolling');
+    // Kontrast: tekst i steget er lys på mørk flate i alle design.
+    const lum = await page.evaluate(() => { const c = getComputedStyle(document.querySelector('.manual-step-x')).color.match(/\d+/g).map(Number); return (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; });
+    assert.ok(lum > 0.6, 'stegteksten er lys: ' + lum);
+    await page.click('#manualStep [data-manual-step="1"]'); await sleep(100);
+    await page.click('#manualSections .fold-h'); await sleep(350);
+    assert.ok(await page.locator('#manualSections .manual-item').first().isVisible());
+    if (shots) await page.screenshot({ path: path.join(shots, 'bruksanvisning-' + d + '.png') });
+    await page.click('#manualSymbols .fold-h'); await sleep(350);
+    await page.locator('#manualSymbols .legend-row').last().scrollIntoViewIfNeeded();
+    if (shots) await page.screenshot({ path: path.join(shots, 'symboler-' + d + '.png') });
+    await ctx.close();
+  }
+  // Rotert, ny enhet: boblen og lenken får plass uten scrolling.
+  for (const viewport of [{ width: 844, height: 390 }, { width: 568, height: 320 }]) {
+    const ctx = await b.newContext({ viewport, serviceWorkers: 'block' });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => /hover: none/.test(q) ? { matches: true, addEventListener() {}, removeEventListener() {} } : mm(q); });
+    await page.goto(srv.url); await sleep(500);
+    if (shots) await page.screenshot({ path: path.join(shots, 'hjem-rotert-' + viewport.width + '.png') });
+    for (const sel of ['#launcherManualBtn', '#manualHint', '#launcherVersionBtn', '#settingsTile']) {
+      const r = await page.locator(sel).evaluate(el => { const q = el.getBoundingClientRect(); return { top: q.top, bottom: q.bottom, left: q.left, right: q.right }; });
+      assert.ok(r.top >= 0 && r.bottom <= viewport.height && r.left >= 0 && r.right <= viewport.width, sel + ' utenfor ' + viewport.width + ': ' + JSON.stringify(r));
+    }
     await ctx.close();
   }
   await b.close(); srv.close();

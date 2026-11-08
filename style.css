@@ -1293,6 +1293,10 @@
     margin-top:2px; font-size:12px; font-weight:600;
     font-variant-numeric:tabular-nums; color:var(--ink-soft);
   }
+  /* Ventetiden er nådd (når byttetiden måler ventetid, se benchLevel() i app.js). */
+  .stopwatch.due{ color:var(--orange); font-weight:800; }
+  .stopwatch.over{ color:#ff3b30; font-weight:800; }
+  .bench-avatar .badge-warning{ width:19px; height:19px; font-size:12px; top:-6px; right:-6px; }
 
   .token.selected .avatar{
     box-shadow:0 0 0 4px rgba(255,138,61,.65), var(--shadow-sm);
@@ -1940,6 +1944,10 @@
   .step-col{ padding:13px 14px; }
   .step-col + .step-row, .step-col .segmented{ margin-top:0; }
   .step-col .segmented{ margin-top:10px; }
+  /* Bryteren under Byttetid hører til raden over: ingen strek mellom. */
+  .step-row + .step-col.swap-basis-col{ border-top:0; padding-top:0; }
+  .swap-basis-col .segmented{ margin-top:0; }
+  .swap-basis-col .toggle-row-sub, #settingsSwapBasisNote{ margin-top:8px; }
 
   /* Tallknapper: stort tall mellom to firkantede knapper, hele tall, ingen tastatur. */
   .numstep{ display:inline-flex; align-items:center; gap:12px; flex:none; user-select:none; -webkit-user-select:none; touch-action:manipulation; }
@@ -2176,6 +2184,9 @@
     padding:0; cursor:pointer; transition:transform .1s ease;
   }
   .info-btn:active{ transform:scale(.8); }
+  /* I-knapp ved en innstilling (Byttetid): en tydelig sirkel, med større trykkflate. */
+  .choice-title .info-btn{ position:relative; width:20px; height:20px; border:1.5px solid currentColor; border-radius:50%; color:rgba(255,255,255,.6); font-size:11px; }
+  .choice-title .info-btn::before{ content:''; position:absolute; inset:-10px; }
   /* The info-btn repurposed as a cancel "×" while its button is armed
      (createConfirmArm's onArm/onDisarm swap the glyph + this class) -
      bigger/bolder glyph so it still reads as a distinct control, not a
@@ -2202,7 +2213,7 @@
   }
   .info-popup-close:active{ background:#e2e4e8; }
   .settings-home-btn{ right:54px; font-size:19px; }
-  #infoPopupText{ margin:0; }
+  #infoPopupText{ margin:0; white-space:pre-line; }
   .version-history-list{
     max-height:50vh; overflow-y:auto; touch-action:pan-y;
     display:flex; flex-direction:column; gap:14px;
