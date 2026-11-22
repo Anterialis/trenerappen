@@ -490,6 +490,100 @@
     .coin-arc.flying{ animation:none; }
   }
 
+  /* ---------- Myntkast i 3D ----------
+     Klassen .coin-3d settes bare når WebGL virker (se coin3dStart()). Da fyller lerretet hele
+     skjermen og panelene legger seg nederst over en mørk toning. Arenaen er mørk i alle fem
+     designene, derfor egne farger her i stedet for --ui-*: #coinFlipScreen i selektorene slår
+     designenes egne knappefarger. Uten klassen gjelder reglene over uendret (CSS-mynten). */
+  /* z-index:-1 legger lerretene over skjermens bakgrunn, men under panelene (som ikke er posisjonert). */
+  .coin-gl, .coin-fx{ display:none; position:absolute; inset:0; width:100%; height:100%; z-index:-1; }
+  .coin-fx{ pointer-events:none; }
+  #viewport-frame #coinFlipScreen.coin-3d{ padding:0; align-items:flex-end; justify-content:center; background:#050810; overflow:hidden; }
+  #coinFlipScreen.coin-3d .coin-gl, #coinFlipScreen.coin-3d .coin-fx{ display:block; }
+  #coinFlipScreen.coin-3d .coin-flip-close{
+    z-index:2; background:rgba(8,12,20,.45); border:1px solid rgba(255,255,255,.12);
+    -webkit-backdrop-filter:blur(8px); backdrop-filter:blur(8px);
+  }
+  #coinFlipScreen.coin-3d .coin-flip-panel{
+    max-width:none;
+    padding:44px max(22px, calc(50% - 170px)) calc(20px + env(safe-area-inset-bottom));
+    background:linear-gradient(180deg, rgba(5,8,14,0), rgba(5,8,14,.86) 17%, rgba(5,8,14,.96));
+    animation:coinPanelRise .45s cubic-bezier(.2,.8,.2,1);
+  }
+  #coinFlipScreen.coin-3d .coin-flip-panel.shake{ animation:shake .4s; }
+  @keyframes coinPanelRise{ from{ opacity:0; transform:translateY(26px); } to{ opacity:1; transform:none; } }
+  #coinFlipScreen.coin-3d .coin-flip-title{
+    position:absolute; left:0; right:0; top:calc(var(--top-clear) + 9px); margin:0; pointer-events:none;
+    font-size:13px; font-weight:800; letter-spacing:.22em; text-transform:uppercase;
+    color:rgba(255,255,255,.88); text-shadow:0 1px 8px rgba(0,0,0,.7);
+  }
+  #coinFlipScreen.coin-3d .coin-flip-sub{ margin-bottom:14px; color:rgba(255,255,255,.72); text-wrap:balance; }
+  #coinFlipScreen.coin-3d .coin-color-section{ margin-bottom:14px; }
+  #coinFlipScreen.coin-3d .coin-color-label{ display:flex; align-items:center; gap:8px; font-size:11px; font-weight:800; letter-spacing:.14em; }
+  #coinFlipScreen.coin-3d .coin-color-label::after{ content:''; flex:1; height:1px; background:rgba(255,255,255,.12); }
+  #coinFlipScreen.coin-3d .coin-color-grid{ display:grid; grid-template-columns:repeat(5, 1fr); gap:9px 0; justify-items:center; }
+  /* Fargeknappene som blanke emaljeknapper, valgt farge får gullring. */
+  #coinFlipScreen.coin-3d .coin-swatch{
+    width:36px; height:36px; border:none;
+    box-shadow:inset 0 2px 3px rgba(255,255,255,.45), inset 0 -5px 8px rgba(0,0,0,.35), 0 0 0 1.5px rgba(255,255,255,.22), 0 3px 8px rgba(0,0,0,.5);
+    transition:transform .16s cubic-bezier(.3,1.6,.5,1), box-shadow .16s ease;
+  }
+  #coinFlipScreen.coin-3d .coin-swatch::before{
+    content:''; position:absolute; left:18%; top:10%; width:46%; height:30%; border-radius:50%;
+    background:linear-gradient(rgba(255,255,255,.6), rgba(255,255,255,0)); transform:rotate(-24deg);
+  }
+  #coinFlipScreen.coin-3d .coin-swatch.selected{
+    transform:scale(1.14);
+    box-shadow:inset 0 2px 3px rgba(255,255,255,.45), inset 0 -5px 8px rgba(0,0,0,.35), 0 0 0 2px #070b12, 0 0 0 4.5px #f2c562, 0 0 18px rgba(242,197,98,.55);
+  }
+  #coinFlipScreen.coin-3d .coin-swatch.selected::after{ content:none; }
+  #coinFlipScreen.coin-3d .coin-swatch:active{ transform:scale(.9); }
+  #coinFlipScreen.coin-3d .glass-choice-btn.primary{
+    height:52px; padding:0 14px; margin-bottom:0; border:none; border-radius:16px;
+    font-size:16px; font-weight:800; letter-spacing:.02em; color:#2a1c05;
+    background:linear-gradient(180deg, #ffe6a3, #f2c562 45%, #c78f2c);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.7), inset 0 -3px 0 rgba(120,76,10,.45), 0 8px 24px rgba(210,150,40,.28);
+  }
+  #coinFlipScreen.coin-3d .launcher-choice-cancel{ margin-top:6px; color:rgba(255,255,255,.72); font-size:15px; }
+  /* Resultatet: selve mynten ligger på gresset, så gullmerket trengs ikke. Fargen blir en
+     merkelapp over lagnavnet; parentesene fra setningen skjules. */
+  #coinFlipScreen.coin-3d .coin-result-badge{ display:none; }
+  #coinFlipScreen.coin-3d .coin-result-text{ display:flex; flex-direction:column; align-items:center; margin-bottom:18px; font-size:17px; font-weight:600; line-height:1.2; }
+  #coinFlipScreen.coin-3d .coin-result-paren{ display:none; }
+  #coinFlipScreen.coin-3d .coin-result-who{ margin:10px 0 4px; font-size:34px; font-weight:800; line-height:1.05; letter-spacing:-.01em; text-shadow:0 2px 18px rgba(0,0,0,.6); }
+  #coinFlipScreen.coin-3d .coin-result-color{
+    order:-1; display:inline-flex; align-items:center; gap:8px; padding:5px 12px 5px 8px; border-radius:99px;
+    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.12);
+    font-size:12px; font-weight:700; letter-spacing:.08em; text-transform:uppercase;
+  }
+  #coinFlipScreen.coin-3d .coin-result-color::before{
+    content:''; width:14px; height:14px; border-radius:50%; background:var(--coin-c);
+    box-shadow:0 0 0 1.5px rgba(255,255,255,.5), 0 0 12px var(--coin-c);
+  }
+  /* Lave skjermer på høykant: dropp forklaringen, så mynten får plass over fargene. */
+  @media (max-height: 620px){
+    #coinFlipScreen.coin-3d .coin-flip-sub{ display:none; }
+    #coinFlipScreen.coin-3d .coin-flip-panel{ padding-top:36px; }
+    #coinFlipScreen.coin-3d .coin-color-section{ margin-bottom:10px; }
+  }
+  /* Telefonen på siden: mynten til venstre, panelet til høyre (coin3dLayout() følger etter). */
+  @media (orientation: landscape) and (max-height: 500px){
+    #viewport-frame #coinFlipScreen.coin-3d{ justify-content:flex-end; align-items:stretch; overflow:hidden; }
+    #coinFlipScreen.coin-3d .coin-flip-panel{
+      width:50%; overflow-y:auto; display:flex; flex-direction:column; justify-content:safe center;
+      padding:14px calc(20px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) 28px;
+      background:linear-gradient(90deg, rgba(5,8,14,0), rgba(5,8,14,.86) 12%, rgba(5,8,14,.96));
+    }
+    #coinFlipScreen.coin-3d .coin-flip-title, #coinFlipScreen.coin-3d .coin-flip-sub{ display:none; }
+    #coinFlipScreen.coin-3d .coin-color-section{ margin-bottom:8px; }
+    #coinFlipScreen.coin-3d .coin-color-grid{ grid-template-columns:repeat(10, 1fr); }
+    #coinFlipScreen.coin-3d .coin-swatch{ width:28px; height:28px; }
+    #coinFlipScreen.coin-3d .coin-flip-panel[hidden]{ display:none; }
+  }
+  @media (prefers-reduced-motion: reduce){
+    #coinFlipScreen.coin-3d .coin-flip-panel{ animation:none; }
+  }
+
   /* ---------- Historikk (full-screen, reachable from the launcher tile) ----------
      Column layout (not coin-flip-screen's centered one) since this holds a
      potentially long, independently-scrolling list rather than one small

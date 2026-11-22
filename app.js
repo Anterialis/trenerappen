@@ -322,13 +322,14 @@
 
   // The version shown on the launcher - bump on every push, together with
   // APP_VERSION and CACHE_NAME in sw.js (that change is what phones detect).
-  var APP_VERSION = '2.6.0';
+  var APP_VERSION = '2.6.1';
 
   // Changelog shown in #versionHistoryModal (tapped from the short "vX.Y"
   // footer on the launcher) - newest first, one entry per version bump.
   // Keep each note short (roughly 10-15 words); it's a footnote, not
   // release notes.
   var VERSION_HISTORY = [
+    { version: '2.6.1', text: 'Myntkastet er laget på nytt i 3D: en preget gullmynt under flomlys, med lagfargene i emalje, skygger, sakte film på toppen av kastet, gnister og lyd. Trykk på en farge, så snur mynten seg og viser den siden. Brukes akkurat som før.' },
     { version: '2.6.0', text: 'Ny bruksanvisning nederst på hjemskjermen, med symbolforklaringen. Ny modus under Innstillinger: Enkel viser bare det du trenger for å spille kamp, Avansert viser alle valg som før. Telefoner som har brukt appen før, starter i Avansert. Byttetiden kan nå måle hvor lenge innbytteren har ventet, i stedet for hvor lenge utespilleren har spilt. Velg under Byttetid: «Ventetid» eller «Tid på banen» (trykk på i for råd om hva som passer). Ny økt foreslår byttetiden ut fra kamptid og antall innbyttere, og den kan stilles i halve minutter opp til 3. «Neste bytte» foreslår ikke lenger å sette inn igjen spilleren som nettopp gikk ut.' },
     { version: '2.5.1', text: '«Neste bytte» under banen er dempet: lys flate i stedet for mørkeblå, og banneren blir svakt grønn når det er tid for bytte.' },
     { version: '2.5.0', text: 'Gjennomtestet før cup. Når du deler en økt, starter den nå som Kun les; velg Redigering for å la medtreneren endre. Delt økt: en telefon som har vært uten nett kan ikke lenger skrive over den andre trenerens bytter og mål, og endringer fra en avsluttet kamp havner ikke i neste. Rettet blant annet angre over halvtid, multiBytte som kunne sette feil spiller i mål, og at et tomt navn slettet en spiller på banen. Keeperen får ikke lenger byttemerker, byttelyden kan slås av, oppdateringsbanneret venter til klokka står, og benken får plass på små iPhoner.' },
@@ -5715,10 +5716,11 @@
 
   // Flat jersey silhouette (straight lines + one shallow neckline curve)
   // printed in the team's color on top of the coin's gold face.
+  var JERSEY_PATH = 'M12,4 L3,11 L9,15 L9,36 L31,36 L31,15 L37,11 L28,4 Q20,11 12,4 Z';
   function jerseyIconSvg(hex){
     var stroke = (hex === '#f6f6f6') ? 'rgba(0,0,0,.35)' : 'rgba(0,0,0,.22)';
     return '<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-      '<path d="M12,4 L3,11 L9,15 L9,36 L31,36 L31,15 L37,11 L28,4 Q20,11 12,4 Z" ' +
+      '<path d="' + JERSEY_PATH + '" ' +
       'fill="' + hex + '" stroke="' + stroke + '" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   }
 
@@ -5763,6 +5765,7 @@
         if (teamKey === 'home') coinHomeColorId = c.id; else coinAwayColorId = c.id;
         els.coinColorError.hidden = true;
         refreshCoinColorGrids();
+        coin3dShowFace(teamKey === 'home' ? 0 : 1);
       });
       container.appendChild(btn);
     });
@@ -5775,6 +5778,609 @@
     Array.prototype.forEach.call(els.coinAwayColorGrid.children, function(btn){
       btn.classList.toggle('selected', btn.dataset.color === coinAwayColorId);
     });
+  }
+
+  // ---------- Myntkast i 3D ----------
+  // Mynten tegnes med strålesporing i en fragment-shader (ren WebGL, ingen bibliotek): hver piksel
+  // sender en stråle mot en kort sylinder, metallet speiler flomlysene, og bakken sender
+  // skyggestråler mot hver lyskaster. Uten WebGL, eller hvis konteksten ryker, brukes CSS-mynten
+  // i #coinPanelFlip akkurat som før - flyten og resultatet er de samme i begge.
+  var COIN3D_FS = [
+    'precision highp float;',
+    'uniform vec2 uRes; uniform float uTime;',
+    'uniform vec3 uCam, uTgt; uniform float uFocal; uniform vec2 uOff;',
+    'uniform vec3 uPos; uniform mat3 uRot;',
+    'uniform sampler2D uTex;',
+    'uniform vec3 uColA, uColB;',
+    'uniform vec3 uL[4]; uniform vec3 uLC[4];',
+    'uniform float uEnvRot;',
+    'uniform vec3 uGlowCol; uniform float uGlow, uRingR, uRingI;',
+    'const float THICK=.07;',
+    'const vec3 AMB=vec3(.025,.035,.055);',
+    'const vec3 GOLD=vec3(1.,.72,.29);',
+    'float sst(float a,float b,float x){ float t=clamp((x-a)/(b-a),0.,1.); return t*t*(3.-2.*t); }',
+    'float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }',
+    'float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);',
+    '  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x), mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x), f.y); }',
+    // Kort sylinder i myntens eget rom: radius 1, halv tykkelse THICK.
+    'float iCoin(vec3 ro, vec3 rd, out vec3 n, out float side){',
+    '  side=0.; n=vec3(0.,1.,0.);',
+    '  float a=max(dot(rd.xz,rd.xz),1e-6), b=dot(ro.xz,rd.xz), c=dot(ro.xz,ro.xz)-1.;',
+    '  float h=b*b-a*c; if(h<0.) return -1.;',
+    '  h=sqrt(h); float t0=(-b-h)/a, t1=(-b+h)/a;',
+    '  float iy=1./(abs(rd.y)<1e-6 ? 1e-6 : rd.y);',
+    '  float s0=(-THICK-ro.y)*iy, s1=(THICK-ro.y)*iy;',
+    '  if(s0>s1){ float tmp=s0; s0=s1; s1=tmp; }',
+    '  float tn=max(t0,s0), tf=min(t1,s1);',
+    '  if(tn>tf || tn<0.) return -1.;',
+    '  vec3 p=ro+rd*tn;',
+    '  if(t0>s0){ side=1.; n=normalize(vec3(p.x,0.,p.z)); } else { n=vec3(0., p.y>0. ? 1. : -1., 0.); }',
+    '  return tn;',
+    '}',
+    // Kveldshimmel over et stadion: tribunelys langs horisonten og fire lyskastere.
+    'vec3 sky(vec3 d){',
+    '  float c=cos(uEnvRot), s=sin(uEnvRot); d.xz=mat2(c,-s,s,c)*d.xz;',
+    '  float y=max(d.y,0.);',
+    '  vec3 col=mix(vec3(.11,.18,.28), vec3(.008,.012,.03), pow(y,.45));',
+    '  vec2 g=vec2(atan(d.z,d.x)*42., y*130.);',
+    '  float pin=step(.84,hash(floor(g)))*sst(.45,.1,length(fract(g)-.5));',
+    '  col+=sst(.22,.05,y)*(vec3(.05,.07,.10)+pin*vec3(1.8,1.45,1.));',
+    '  for(int i=0;i<4;i++){ float m=max(dot(d,uL[i]),0.);',
+    '    col+=uLC[i]*(sst(.9962,.9984,m)*34.+pow(m,90.)*3.+pow(m,9.)*.3); }',
+    '  col+=vec3(1.,.93,.8)*pow(max(dot(d,normalize(vec3(.12,.78,-.62))),0.),7.)*.8;',
+    '  return col;',
+    '}',
+    // Gress med klippestriper og en malt linje bak mynten.
+    'vec3 gAlb(vec3 p){',
+    '  float blade=noise(p.xz*vec2(64.,15.))*.6+noise(p.xz*vec2(150.,38.)+7.)*.4;',
+    '  vec3 g=mix(vec3(.045,.16,.04), vec3(.10,.31,.07), blade)*(.75+.5*noise(p.xz*.7+2.));',
+    '  g*=.86+.28*sst(-.08,.08,sin(p.z*.9+1.2));',
+    '  float ln=sst(.50,.40,abs(p.z+2.05)+(noise(p.xz*vec2(3.,25.))-.5)*.14);',
+    '  return mix(g, vec3(.55,.58,.54), ln*(.7+.3*blade));',
+    '}',
+    'vec3 envG(vec3 p, vec3 d){',
+    '  if(d.y<-.001){',
+    '    float t=-p.y/d.y; vec3 l=AMB;',
+    '    for(int i=0;i<4;i++) l+=uLC[i]*uL[i].y;',
+    '    return gAlb(p+d*t)*l*.65*(1.-.6*exp(-t*2.5));',
+    '  }',
+    '  return sky(d);',
+    '}',
+    // Sidene: preget relieff fra høydekartet (R) og drakt i emalje (G). Kanten er riflet.
+    'vec3 shadeCoin(vec3 pw, vec3 rd, vec3 pl, vec3 nl, float side){',
+    '  vec3 n; float en=0.; float cav=1.; vec3 ecol=vec3(0.);',
+    '  if(side>.5){',
+    '    float reed=sin(atan(pl.z,pl.x)*150.);',
+    '    n=normalize(nl+vec3(-pl.z,0.,pl.x)*reed*.4);',
+    '    cav=.78+.22*abs(reed);',
+    '  } else {',
+    '    float s=pl.y>0. ? 1. : -1.;',
+    '    vec2 uv=vec2(pl.x, s*pl.z)*.5+.5;',
+    '    vec2 at=vec2((uv.x+(s>0. ? 0. : 1.))*.5, uv.y);',
+    '    float e=1.3/512.;',
+    '    vec4 t0=texture2D(uTex,at);',
+    '    float hx=texture2D(uTex,at+vec2(e*.5,0.)).r-texture2D(uTex,at-vec2(e*.5,0.)).r;',
+    '    float hy=texture2D(uTex,at+vec2(0.,e)).r-texture2D(uTex,at-vec2(0.,e)).r;',
+    '    n=normalize(vec3(-hx*7., s, -hy*s*7.));',
+    '    n=normalize(n+vec3(noise(pl.xz*150.)-.5,0.,noise(pl.xz*150.+9.)-.5)*.045);',
+    '    en=t0.g; cav=.5+.5*sst(.18,.6,t0.r);',
+    '    ecol=s>0. ? uColA : uColB;',
+    '  }',
+    '  vec3 nw=normalize(uRot*n);',
+    '  if(dot(nw,rd)>0.) nw=normalize(nw-rd*dot(nw,rd)*1.02);',
+    '  vec3 rr=reflect(rd,nw);',
+    '  float fr=pow(1.-max(dot(-rd,nw),0.),5.);',
+    '  vec3 envc=envG(pw,rr);',
+    '  vec3 dif=AMB*1.4;',
+    '  for(int i=0;i<4;i++) dif+=uLC[i]*max(dot(nw,uL[i]),0.);',
+    '  vec3 metal=(envc*(GOLD+(1.-GOLD)*fr)+GOLD*dif*.17)*cav;',
+    '  vec3 enam=ecol*dif*.5+envc*(.05+.95*fr);',
+    '  return mix(metal, enam, en);',
+    '}',
+    'void main(){',
+    '  vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y*2.-uOff;',
+    '  vec3 f=normalize(uTgt-uCam), r=normalize(cross(f,vec3(0.,1.,0.))), u=cross(r,f);',
+    '  vec3 rd=normalize(uv.x*r+uv.y*u+uFocal*f); vec3 ro=uCam;',
+    '  vec3 lo=(ro-uPos)*uRot, ld=rd*uRot; vec3 nl; float side;',
+    '  float tc=iCoin(lo,ld,nl,side);',
+    '  vec3 col;',
+    '  if(tc>0.){',
+    '    col=shadeCoin(ro+rd*tc, rd, lo+ld*tc, nl, side);',
+    '  } else if(rd.y<0.){',
+    '    vec3 p=ro+rd*(-ro.y/rd.y);',
+    '    vec3 lig=AMB;',
+    '    float ign=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));',
+    '    vec3 pl=(p-uPos)*uRot;',
+    // To skyggestråler per lyskaster, spredt over lyskilden, gir myke skyggekanter.
+    '    for(int i=0;i<4;i++){',
+    '      float sh=0.;',
+    '      for(int j=0;j<2;j++){',
+    '        float a=6.2832*fract(ign+float(i)*.37+float(j)*.5);',
+    '        float q=sqrt(fract(ign*7.13+float(j)*.618+float(i)*.21))*.035;',
+    '        vec3 L=normalize(uL[i]+vec3(cos(a),0.,sin(a))*q);',
+    '        vec3 n2; float s2;',
+    '        sh+=iCoin(pl, L*uRot, n2, s2)>=0. ? 0. : 1.;',
+    '      }',
+    '      lig+=uLC[i]*uL[i].y*sh*.5;',
+    '    }',
+    '    float d=length(p.xz-uPos.xz);',
+    '    lig*=mix(.10,1.,exp(-dot(p.xz,p.xz)/8.));',
+    '    float ao=1.-.8*exp(-max(uPos.y-THICK,0.)*2.2)*sst(1.55,.92,d);',
+    '    vec3 gn=normalize(vec3((noise(p.xz*13.)-.5)*.3, 1., (noise(p.xz*13.+5.)-.5)*.3));',
+    '    vec3 rr=reflect(rd,gn); vec3 n3; float s3; vec3 ld2=rr*uRot;',
+    '    float t2=iCoin(pl,ld2,n3,s3);',
+    '    vec3 rc=min(t2>0. ? shadeCoin(p+rr*t2, rr, pl+ld2*t2, n3, s3) : sky(rr), vec3(1.1));',
+    '    float fr=.02+.98*pow(1.-max(dot(-rd,gn),0.),5.);',
+    '    col=gAlb(p)*lig*ao+rc*fr*.5*mix(.55,1.,ao);',
+    '    col+=uGlowCol*uGlow*(exp(-pow((d-1.32)/.2,2.))*1.3+.4*exp(-d*.9));',
+    '    col+=vec3(1.,.85,.55)*uRingI*exp(-pow((d-uRingR)/.16,2.));',
+    '  } else col=sky(rd);',
+    '  col*=1.05;',
+    '  col=(col*(2.51*col+.03))/(col*(2.43*col+.59)+.14);',
+    '  col=pow(clamp(col,0.,1.),vec3(1./2.2));',
+    '  vec2 v=gl_FragCoord.xy/uRes-.5; col*=1.-dot(v,v)*.85;',
+    '  col+=(hash(gl_FragCoord.xy+fract(uTime)*37.)-.5)*.022;',
+    '  gl_FragColor=vec4(col,1.);',
+    '}'
+  ].join('\n');
+  var COIN3D_LIGHTS = [[-0.40, 0.86, 0.32], [0.40, 0.86, 0.32], [-0.36, 0.86, -0.36], [0.36, 0.86, -0.36]];
+  var COIN3D_LIGHT_COLORS = [0.58, 0.55, 0.48, 0.50, 0.54, 0.60, 0.16, 0.18, 0.21, 0.19, 0.18, 0.16];
+  var COIN3D_CAM = [0, 6.5, 5];
+
+  /** @type {WebGLRenderingContext|null} */
+  var coinGl = null;
+  /** @type {Object<string, WebGLUniformLocation|null>} */
+  var coinU = {};
+  var coin3dFailed = false;
+  var coin3dRaf = 0;
+  var coin3dScale = 2;
+  var coin3dW = 0;
+  var coin3dH = 0;
+  /** @type {((t: number) => void)|null} */
+  var coin3dAnim = null;
+  var coin3dAnimT0 = 0;
+  var coin3dLast = 0;
+  var coin3dSlow = 0;
+  var coin3dFrames = 0;
+  var coin3dSnap = true;
+  var coin3dCam = COIN3D_CAM;
+  var coin3dTgt = [0, 0, 0];
+  // theta: rotasjon rundt den vannrette aksen (0 = hjemmesiden opp, PI = bortesiden opp). wa/wp:
+  // helning og retning mens mynten vugger seg til ro. off*/focal: hvor i bildet mynten står.
+  var coin3dS = { theta:0, h:0, wa:0, wp:0, zoom:1, shake:0, glow:0, glowT:0, ringR:0, ringI:0,
+    offX:0, offY:0.3, offXT:0, offYT:0.3, focal:2.2, focalT:2.2, face:0 };
+  /** @type {Array<any>} */
+  var coin3dParts = [];
+
+  function prefersReducedMotion(){
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+  function coin3dActive(){
+    return !!coinGl && els.coinFlipScreen.classList.contains('coin-3d');
+  }
+  function coin3dNow(){ return performance.now() / 1000; }
+  /** @param {number[]} v */
+  function coin3dNorm(v){
+    var l = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    return [v[0] / l, v[1] / l, v[2] / l];
+  }
+  /** @param {string} hex @returns {number[]} sRGB-hex til lineær farge for shaderen */
+  function coin3dLinear(hex){
+    var n = parseInt(hex.slice(1), 16);
+    return [Math.pow((n >> 16 & 255) / 255, 2.2), Math.pow((n >> 8 & 255) / 255, 2.2), Math.pow((n & 255) / 255, 2.2)];
+  }
+
+  // Tekst langs en bue. top=true leses over midten, top=false under (toppen av bokstavene mot midten).
+  function coin3dArcText(x, str, r, mid, top){
+    var i, w = [], tot = 0;
+    for (i = 0; i < str.length; i++){ w[i] = x.measureText(str[i]).width + 5; tot += w[i]; }
+    var a = top ? mid - tot / r / 2 : mid + tot / r / 2;
+    for (i = 0; i < str.length; i++){
+      var half = w[i] / r / 2;
+      a += top ? half : -half;
+      x.save();
+      x.translate(Math.cos(a) * r, Math.sin(a) * r);
+      x.rotate(top ? a + Math.PI / 2 : a - Math.PI / 2);
+      x.fillText(str[i], 0, 0);
+      x.restore();
+      a += top ? half : -half;
+    }
+  }
+  // Én myntside som høydekart i rødkanalen (lyst = hevet) og emaljemaske i grønnkanalen.
+  function coin3dDrawFace(x, ox, label){
+    var i, a, TAU = Math.PI * 2;
+    x.save();
+    x.translate(ox + 256, 256);
+    x.fillStyle = 'rgb(100,0,0)'; x.beginPath(); x.arc(0, 0, 256, 0, TAU); x.fill();
+    x.strokeStyle = 'rgb(255,0,0)'; x.lineWidth = 24; x.beginPath(); x.arc(0, 0, 245, 0, TAU); x.stroke();
+    x.strokeStyle = 'rgb(175,0,0)'; x.lineWidth = 3; x.beginPath(); x.arc(0, 0, 227, 0, TAU); x.stroke();
+    x.fillStyle = 'rgb(236,0,0)';
+    for (i = 0; i < 64; i++){ a = i / 64 * TAU; x.beginPath(); x.arc(Math.cos(a) * 215, Math.sin(a) * 215, 4.2, 0, TAU); x.fill(); }
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = 'rgb(244,0,0)';
+    x.font = '800 36px -apple-system,"Helvetica Neue",Arial,sans-serif';
+    coin3dArcText(x, label, 180, -Math.PI / 2, true);
+    x.font = '800 22px -apple-system,"Helvetica Neue",Arial,sans-serif';
+    coin3dArcText(x, 'TRENERAPPEN', 184, Math.PI / 2, false);
+    for (i = -1; i <= 1; i += 2){ x.beginPath(); x.arc(i * 181, 4, 6, 0, TAU); x.fill(); }
+    x.strokeStyle = 'rgb(215,0,0)'; x.lineWidth = 5; x.beginPath(); x.arc(0, 0, 150, 0, TAU); x.stroke();
+    x.fillStyle = 'rgb(74,0,0)'; x.beginPath(); x.arc(0, 0, 147, 0, TAU); x.fill();
+    x.fillStyle = 'rgb(88,0,0)';
+    for (i = 0; i < 36; i++){ x.save(); x.rotate(i / 36 * TAU); x.fillRect(-1.5, 60, 3, 84); x.restore(); }
+    x.scale(5.3, 5.3); x.translate(-20, -20.5);
+    var p = new Path2D(JERSEY_PATH);
+    x.fillStyle = 'rgb(46,255,0)'; x.fill(p);
+    x.lineJoin = 'round'; x.strokeStyle = 'rgb(255,0,0)'; x.lineWidth = 2.1; x.stroke(p);
+    x.restore();
+  }
+  function coin3dBuildAtlas(){
+    var c = document.createElement('canvas');
+    c.width = 1024; c.height = 512;
+    var x = c.getContext('2d');
+    if (!x) return c;
+    x.fillStyle = '#000'; x.fillRect(0, 0, 1024, 512);
+    coin3dDrawFace(x, 0, 'HJEMMELAG');
+    coin3dDrawFace(x, 512, 'BORTELAG');
+    // Myk opp høydekartet, så kantene blir skrå flater som fanger lyset, ikke harde trinn.
+    try {
+      var im = x.getImageData(0, 0, 1024, 512), d = im.data, W = 1024, H = 512;
+      var a = new Float32Array(W * H), b = new Float32Array(W * H), i, j, k, pass, s, idx;
+      for (i = 0; i < W * H; i++) a[i] = d[i * 4];
+      for (pass = 0; pass < 2; pass++){
+        for (j = 0; j < H; j++) for (i = 0; i < W; i++){
+          s = 0;
+          for (k = -2; k <= 2; k++){ idx = i + k; if (idx < 0) idx = 0; if (idx >= W) idx = W - 1; s += a[j * W + idx]; }
+          b[j * W + i] = s / 5;
+        }
+        for (j = 0; j < H; j++) for (i = 0; i < W; i++){
+          s = 0;
+          for (k = -2; k <= 2; k++){ idx = j + k; if (idx < 0) idx = 0; if (idx >= H) idx = H - 1; s += b[idx * W + i]; }
+          a[j * W + i] = s / 5;
+        }
+      }
+      for (i = 0; i < W * H; i++) d[i * 4] = a[i];
+      x.putImageData(im, 0, 0);
+    } catch(e){}
+    return c;
+  }
+
+  // Kalles første gang myntkastet åpnes. false = bruk CSS-mynten.
+  function coin3dInit(){
+    if (coinGl) return true;
+    if (coin3dFailed || !(/** @type {any} */ (window)).WebGLRenderingContext) return false;
+    /** @type {HTMLCanvasElement} */
+    var cv = els.coinGlCanvas;
+    /** @type {any} */
+    var gl = null;
+    try {
+      gl = cv.getContext('webgl', { antialias:false, alpha:false, powerPreference:'high-performance' }) || cv.getContext('experimental-webgl');
+    } catch(e){ gl = null; }
+    if (!gl){ coin3dFailed = true; return false; }
+    function compile(type, src){
+      var s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){ console.warn('Myntkast 3D: shader', gl.getShaderInfoLog(s)); return null; }
+      return s;
+    }
+    var vs = compile(gl.VERTEX_SHADER, 'attribute vec2 p; void main(){ gl_Position=vec4(p,0.,1.); }');
+    var fs = compile(gl.FRAGMENT_SHADER, COIN3D_FS);
+    var prog = gl.createProgram();
+    if (vs && fs){ gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog); }
+    if (!vs || !fs || !gl.getProgramParameter(prog, gl.LINK_STATUS)){
+      if (vs && fs) console.warn('Myntkast 3D: program', gl.getProgramInfoLog(prog));
+      coin3dFailed = true;
+      return false;
+    }
+    gl.useProgram(prog);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+    var loc = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    ['uRes', 'uTime', 'uCam', 'uTgt', 'uFocal', 'uOff', 'uPos', 'uRot', 'uTex', 'uColA', 'uColB', 'uEnvRot', 'uGlowCol', 'uGlow', 'uRingR', 'uRingI']
+      .forEach(function(n){ coinU[n] = gl.getUniformLocation(prog, n); });
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, coin3dBuildAtlas());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.uniform1i(coinU.uTex, 0);
+    var dirs = [];
+    COIN3D_LIGHTS.forEach(function(l){ dirs = dirs.concat(coin3dNorm(l)); });
+    gl.uniform3fv(gl.getUniformLocation(prog, 'uL[0]'), dirs);
+    gl.uniform3fv(gl.getUniformLocation(prog, 'uLC[0]'), COIN3D_LIGHT_COLORS);
+    // Ryker konteksten (telefonen tar tilbake grafikkminnet), går vi over til CSS-mynten.
+    cv.addEventListener('webglcontextlost', function(){
+      var anim = coin3dAnim;
+      coinGl = null;
+      coin3dFailed = true;
+      coin3dStop();
+      els.coinFlipScreen.classList.remove('coin-3d');
+      if (anim) anim(1e6); // et kast som var i gang, lander med en gang og viser resultatet
+    });
+    coinGl = gl;
+    coin3dScale = Math.min(2, Math.max(window.devicePixelRatio || 1, 1.5));
+    return true;
+  }
+
+  function coin3dResize(){
+    if (!coinGl) return;
+    coin3dW = els.coinFlipScreen.clientWidth;
+    coin3dH = els.coinFlipScreen.clientHeight;
+    if (!coin3dW || !coin3dH) return;
+    els.coinGlCanvas.width = Math.max(2, Math.round(coin3dW * coin3dScale));
+    els.coinGlCanvas.height = Math.max(2, Math.round(coin3dH * coin3dScale));
+    var fxScale = Math.min(window.devicePixelRatio || 1, 2);
+    els.coinFxCanvas.width = Math.round(coin3dW * fxScale);
+    els.coinFxCanvas.height = Math.round(coin3dH * fxScale);
+    coinGl.viewport(0, 0, els.coinGlCanvas.width, els.coinGlCanvas.height);
+    coin3dLayout();
+  }
+
+  // Plasserer mynten midt i det frie feltet: over panelet på høykant, til venstre for det på
+  // langs, og midt på skjermen mens den er i lufta (ingen paneler synlige).
+  function coin3dLayout(){
+    var W = coin3dW, H = coin3dH, S = coin3dS;
+    if (!W || !H) return;
+    var panel = !els.coinPanelPick.hidden ? els.coinPanelPick : (!els.coinPanelResult.hidden ? els.coinPanelResult : null);
+    var cx = W / 2, cy = H * 0.46, r = Math.min(W * 0.27, H * 0.22);
+    if (panel && panel.offsetWidth < W * 0.7){
+      cx = panel.offsetLeft / 2; cy = H * 0.5;
+      r = Math.min(panel.offsetLeft * 0.3, H * 0.34);
+    } else if (panel){
+      var y0 = els.coinFlipCloseBtn.offsetTop + els.coinFlipCloseBtn.offsetHeight + 4;
+      var y1 = panel.offsetTop + 30;
+      cy = (y0 + y1) / 2 + (y1 - y0) * 0.04;
+      r = Math.min(W * 0.27, (y1 - y0) * 0.5, 150);
+    }
+    r = Math.max(r, 30);
+    S.offXT = (cx - W / 2) / (H / 2);
+    S.offYT = (H / 2 - cy) / (H / 2);
+    S.focalT = r / (H / 2) * 8.2;
+  }
+
+  /** @param {number[]} p @returns {number[]} verdenspunkt til skjermpiksler, samme kamera som shaderen */
+  function coin3dProject(p){
+    var cam = coin3dCam, tgt = coin3dTgt, S = coin3dS;
+    var f = coin3dNorm([tgt[0] - cam[0], tgt[1] - cam[1], tgt[2] - cam[2]]), r = coin3dNorm([-f[2], 0, f[0]]);
+    var u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+    var d = [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]], z = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    var x = (d[0] * r[0] + d[1] * r[1] + d[2] * r[2]) / z * S.focal + S.offX;
+    var y = (d[0] * u[0] + d[1] * u[1] + d[2] * u[2]) / z * S.focal + S.offY;
+    return [coin3dW / 2 + x * coin3dH / 2, coin3dH / 2 - y * coin3dH / 2];
+  }
+
+  // Gnister i landingen og konfetti i vinnerfargen, tegnet på et 2D-lag over 3D-bildet.
+  function coin3dSparks(n){
+    var c = coin3dProject([0, 0.1, 0]);
+    for (var i = 0; i < n; i++){
+      var a = -Math.PI * Math.random(), v = 120 + Math.random() * 420;
+      coin3dParts.push({ k:0, x:c[0] + (Math.random() - 0.5) * 90, y:c[1], vx:Math.cos(a) * v * 1.3, vy:Math.sin(a) * v * 0.7, life:0, max:0.35 + Math.random() * 0.4 });
+    }
+  }
+  /** @param {string} hex */
+  function coin3dConfetti(hex){
+    var c = coin3dProject([0, 0.1, 0]), cols = [hex, hex, '#ffd978', '#ffffff'];
+    for (var i = 0; i < 70; i++){
+      var a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4, v = 260 + Math.random() * 420;
+      coin3dParts.push({ k:1, x:c[0], y:c[1], vx:Math.cos(a) * v, vy:Math.sin(a) * v, life:0, max:1.6 + Math.random() * 1.2,
+        c:cols[i % 4], r:Math.random() * 6, vr:(Math.random() - 0.5) * 14, s:5 + Math.random() * 5 });
+    }
+  }
+  /** @param {number} dt */
+  function coin3dDrawFx(dt){
+    /** @type {CanvasRenderingContext2D} */
+    var fx = els.coinFxCanvas.getContext('2d');
+    if (!fx) return;
+    var k = els.coinFxCanvas.width / coin3dW;
+    fx.setTransform(k, 0, 0, k, 0, 0);
+    fx.clearRect(0, 0, coin3dW, coin3dH);
+    for (var i = coin3dParts.length - 1; i >= 0; i--){
+      var p = coin3dParts[i];
+      p.life += dt;
+      if (p.life > p.max){ coin3dParts.splice(i, 1); continue; }
+      var f = 1 - p.life / p.max;
+      if (p.k === 0){
+        p.vy += 700 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+        fx.globalCompositeOperation = 'lighter';
+        fx.strokeStyle = 'rgba(255,' + Math.round(170 + 70 * f) + ',' + Math.round(80 + 100 * f) + ',' + f + ')';
+        fx.lineWidth = 1.6;
+        fx.beginPath(); fx.moveTo(p.x, p.y); fx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); fx.stroke();
+      } else {
+        p.vy += 620 * dt; p.vx *= 1 - 1.2 * dt; p.vy *= 1 - 1.2 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.r += p.vr * dt;
+        fx.globalCompositeOperation = 'source-over';
+        fx.globalAlpha = Math.min(1, f * 3);
+        fx.fillStyle = p.c;
+        fx.save(); fx.translate(p.x, p.y); fx.rotate(p.r); fx.scale(1, Math.cos(p.r * 1.7));
+        fx.fillRect(-p.s / 2, -p.s / 3, p.s, p.s * 0.66);
+        fx.restore();
+        fx.globalAlpha = 1;
+      }
+    }
+  }
+
+  // Metallklang: fire overtoner som ikke går opp i hverandre. trem = vibrato mens mynten snurrer.
+  function coinPing(at, freq, dur, vol, trem){
+    if (!audioCtx) return;
+    var ctx = audioCtx;
+    var out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, at);
+    out.gain.exponentialRampToValueAtTime(vol, at + 0.004);
+    out.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    [1, 1.48, 2.12, 2.9].forEach(function(m, i){
+      var osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.frequency.value = freq * m;
+      g.gain.value = 1 / (i + 1.5);
+      osc.connect(g); g.connect(out);
+      osc.start(at); osc.stop(at + dur + 0.05);
+    });
+    if (trem){
+      var lfo = ctx.createOscillator(), depth = ctx.createGain(), tg = ctx.createGain();
+      lfo.frequency.value = trem; depth.gain.value = 0.5; tg.gain.value = 0.5;
+      lfo.connect(depth); depth.connect(tg.gain); out.connect(tg); tg.connect(ctx.destination);
+      lfo.start(at); lfo.stop(at + dur + 0.05);
+    } else out.connect(ctx.destination);
+  }
+  // Klang i lufta, dunk og klirr i landingen, og to lyse toner når resultatet vises.
+  function coinTossSound(flight, settle, dramatic){
+    ensureAudioUnlocked();
+    if (!audioCtx) return;
+    var ctx = audioCtx;
+    try {
+      var t = ctx.currentTime + 0.02;
+      coinPing(t, 2900, flight * 0.92, 0.11, dramatic ? 10 : 13);
+      var n = Math.floor(ctx.sampleRate * 0.12), buf = ctx.createBuffer(1, n, ctx.sampleRate), data = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+      var src = ctx.createBufferSource(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 520; g.gain.value = 0.5;
+      src.connect(lp); lp.connect(g); g.connect(ctx.destination);
+      src.start(t + flight);
+      coinPing(t + flight, 3300, 0.28, 0.1, 0);
+      var at = t + flight + 0.32, gap = 0.12;
+      for (var k = 0; k < 9; k++){ coinPing(at, 3500 + k * 70, 0.08, 0.07 * Math.pow(0.8, k), 0); at += gap; gap *= 0.8; }
+      coinPing(t + flight + settle, 1320, 0.5, 0.05, 0);
+      coinPing(t + flight + settle + 0.12, 1760, 0.8, 0.05, 0);
+    } catch(e){ console.warn('Kunne ikke spille myntlyd', e); }
+  }
+
+  // Lite hopp som snur mynten, så siden med fargen du nettopp valgte, vises.
+  /** @param {number} face 0 = hjemme, 1 = borte */
+  function coin3dShowFace(face){
+    var S = coin3dS;
+    if (!coin3dActive() || coinFlipInProgress || S.face === face) return;
+    var th0 = S.theta, T = prefersReducedMotion() ? 0.01 : 0.62;
+    S.face = face;
+    coin3dAnim = function(t){
+      var u = Math.min(t / T, 1), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2;
+      S.theta = th0 + Math.PI * e;
+      S.h = 1.15 * 4 * u * (1 - u);
+      if (u >= 1){ S.theta = face ? Math.PI : 0; S.h = 0; coin3dAnim = null; }
+    };
+    coin3dAnimT0 = coin3dNow();
+  }
+
+  // Selve kastet. Vinneren er trukket på forhånd; mynten animeres til å lande på den siden.
+  // Sakte film rundt toppen (tiden strekkes, så høyde og rotasjon bremser sammen), så et lite
+  // sprett der mynten vugger seg til ro mens kameraet rister og en lysring brer seg utover.
+  /** @param {number} winner 0 = hjemme, 1 = borte @param {() => void} done */
+  function coin3dToss(winner, done){
+    var S = coin3dS, reduced = prefersReducedMotion();
+    var T1 = reduced ? 0.5 : 2.5, peak = reduced ? 1.2 : 3.3, T2 = reduced ? 0.1 : 1.2;
+    // Minst sju hele omdreininger, pluss det som mangler for å lande med vinnersiden opp. Regnes fra
+    // der mynten faktisk står, så det stemmer også om den var midt i et fargehopp.
+    var TAU = 2 * Math.PI, th0 = S.theta, spin = reduced ? 0 : 7 * TAU;
+    var dth = spin + (((winner * Math.PI - th0 - spin) % TAU) + TAU) % TAU;
+    var landed = false;
+    S.glowT = 0;
+    coin3dLayout();
+    coinTossSound(T1, T2, !reduced);
+    coin3dAnim = function(t){
+      if (t < T1){
+        var u = t / T1, s = reduced ? u : u + 0.105 * Math.sin(2 * Math.PI * u);
+        S.h = 4 * peak * s * (1 - s);
+        S.theta = th0 + dth * s;
+        S.zoom = 1 + (reduced ? 0 : 0.1) * Math.sin(Math.PI * s);
+        return;
+      }
+      var x = t - T1;
+      S.theta = th0 + dth; S.zoom = 1;
+      if (!landed){ landed = true; if (!reduced) coin3dSparks(46); }
+      S.h = x < 0.32 && !reduced ? 0.34 * 4 * (x / 0.32) * (1 - x / 0.32) : 0;
+      S.wa = reduced ? 0 : 0.30 * Math.min(x / 0.05, 1) * Math.exp(-4.2 * x) * (1 - Math.min(Math.max((x - 0.95) / 0.25, 0), 1));
+      S.wp = 2 * Math.PI * (2.5 * x + 3.5 * x * x);
+      S.shake = reduced ? 0 : 0.13 * Math.exp(-9 * x);
+      S.ringR = 1 + x * 7;
+      S.ringI = reduced ? 0 : 1.5 * Math.exp(-5 * x);
+      if (x >= T2){
+        S.theta = winner ? Math.PI : 0; S.face = winner;
+        S.wa = 0; S.h = 0; S.shake = 0; S.ringI = 0;
+        coin3dAnim = null;
+        done();
+      }
+    };
+    coin3dAnimT0 = coin3dNow();
+  }
+
+  function coin3dFrame(){
+    var gl = coinGl, S = coin3dS;
+    if (!gl || !els.coinFlipScreen.classList.contains('open')){ coin3dRaf = 0; return; }
+    coin3dRaf = requestAnimationFrame(coin3dFrame);
+    if (!coin3dW || !coin3dH){ coin3dResize(); if (!coin3dW || !coin3dH) return; }
+    var t = coin3dNow(), dt = Math.min(t - coin3dLast, 0.05);
+    coin3dLast = t;
+    if (coin3dAnim) coin3dAnim(t - coin3dAnimT0);
+    if (!coinGl) return; // konteksten røk mens animasjonen kjørte
+    var ease = coin3dSnap ? 1 : Math.min(1, dt * 5);
+    coin3dSnap = false;
+    S.offX += (S.offXT - S.offX) * ease;
+    S.offY += (S.offYT - S.offY) * ease;
+    S.focal += (S.focalT - S.focal) * ease;
+    S.glow += (S.glowT - S.glow) * Math.min(1, dt * 4);
+    var sx = Math.sin(t * 91) * S.shake, sy = Math.sin(t * 77 + 1) * S.shake * 0.6;
+    coin3dCam = [COIN3D_CAM[0] + sx, COIN3D_CAM[1] + sy, COIN3D_CAM[2]];
+    coin3dTgt = [sx, S.h * 0.62 + sy, 0];
+    coin3dDrawFx(dt);
+    // Rotasjon = vugging (helning wa rundt en vannrett akse i retning wp) etter vending (theta rundt x).
+    var c = Math.cos(S.theta), s = Math.sin(S.theta);
+    var rx = [1, 0, 0, 0, c, -s, 0, s, c];
+    var ca = Math.cos(S.wa), sa = Math.sin(S.wa), kx = Math.cos(S.wp), kz = Math.sin(S.wp), o = 1 - ca;
+    var rw = [ca + o * kx * kx, -sa * kz, o * kx * kz, sa * kz, ca, -sa * kx, o * kx * kz, sa * kx, ca + o * kz * kz];
+    var rot = [], i, j, k;
+    for (i = 0; i < 3; i++) for (j = 0; j < 3; j++){
+      var v = 0;
+      for (k = 0; k < 3; k++) v += rw[i * 3 + k] * rx[k * 3 + j];
+      rot[j * 3 + i] = v;
+    }
+    // Aldri gjennom bakken: en mynt på høykant må løftes en hel radius.
+    var y = Math.max(0.07 * ca + S.h + Math.abs(sa), 0.07 * Math.abs(c) + Math.abs(s));
+    var homeColor = coinColorById(coinHomeColorId), awayColor = coinColorById(coinAwayColorId);
+    var ha = coin3dLinear(homeColor ? homeColor.hex : '#e6473c'), aw = coin3dLinear(awayColor ? awayColor.hex : '#2f6fed');
+    var win = S.face ? aw : ha, m = Math.max(win[0], win[1], win[2], 0.25);
+    gl.uniform2f(coinU.uRes, els.coinGlCanvas.width, els.coinGlCanvas.height);
+    gl.uniform1f(coinU.uTime, t % 100);
+    gl.uniform3fv(coinU.uCam, coin3dCam);
+    gl.uniform3fv(coinU.uTgt, coin3dTgt);
+    gl.uniform1f(coinU.uFocal, S.focal * S.zoom);
+    gl.uniform2f(coinU.uOff, S.offX, S.offY);
+    gl.uniform3f(coinU.uPos, 0, y, 0);
+    gl.uniformMatrix3fv(coinU.uRot, false, rot);
+    gl.uniform3fv(coinU.uColA, ha);
+    gl.uniform3fv(coinU.uColB, aw);
+    gl.uniform1f(coinU.uEnvRot, prefersReducedMotion() ? 0 : Math.sin(t * 0.55) * 0.4); // lyset sveiper sakte over preget
+    gl.uniform3f(coinU.uGlowCol, win[0] / m + 0.08, win[1] / m + 0.08, win[2] / m + 0.08);
+    gl.uniform1f(coinU.uGlow, S.glow * (0.55 + 0.15 * Math.sin(t * 3)));
+    gl.uniform1f(coinU.uRingR, S.ringR);
+    gl.uniform1f(coinU.uRingI, S.ringI);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    // Henger ikke enheten med, senkes oppløsningen trinnvis i stedet for at kastet hakker.
+    coin3dFrames++;
+    if (coin3dFrames > 20){
+      if (dt > 0.03) coin3dSlow++; else coin3dSlow = Math.max(0, coin3dSlow - 1);
+      if (coin3dSlow > 25 && coin3dScale > 1){ coin3dScale = Math.max(1, coin3dScale - 0.5); coin3dSlow = 0; coin3dFrames = 0; coin3dResize(); }
+    }
+  }
+
+  // Tegner bare mens myntkastet er åpent.
+  function coin3dStart(){
+    var S = coin3dS;
+    if (!coin3dInit()){ els.coinFlipScreen.classList.remove('coin-3d'); return; }
+    els.coinFlipScreen.classList.add('coin-3d');
+    coin3dAnim = null;
+    coin3dParts = [];
+    S.theta = 0; S.face = 0; S.h = 0; S.wa = 0; S.zoom = 1; S.shake = 0; S.glow = 0; S.glowT = 0; S.ringI = 0;
+    coin3dSnap = true;
+    coin3dFrames = 0; coin3dSlow = 0;
+    coin3dResize();
+    coin3dLast = coin3dNow();
+    if (!coin3dRaf) coin3dRaf = requestAnimationFrame(coin3dFrame);
+  }
+  function coin3dStop(){
+    if (coin3dRaf) cancelAnimationFrame(coin3dRaf);
+    coin3dRaf = 0;
+    if (coin3dAnim){ coin3dAnim = null; coinFlipInProgress = false; }
+    coin3dParts = [];
   }
 
   // ---------------- "Mitt lag" (account) + Innstillinger ----------------
@@ -6137,11 +6743,14 @@
     els.coinPanelFlip.hidden = true;
     els.coinPanelResult.hidden = true;
     els.coinColorError.hidden = true;
+    els.coinPanelPick.classList.remove('shake'); // ellers ristes panelet på nytt hver gang det vises
     els.coinFlipScreen.classList.add('open');
+    coin3dStart();
   }
 
   function closeCoinFlip(){
     els.coinFlipScreen.classList.remove('open');
+    coin3dStop();
   }
 
   function startCoinFlip(){
@@ -6157,15 +6766,30 @@
     saveCoinFlipColors();
     els.coinFaceFront.innerHTML = jerseyIconSvg(homeColor.hex);
     els.coinFaceBack.innerHTML = jerseyIconSvg(awayColor.hex);
+    launchCoinFlip();
+  }
+
+  // Felles for «Kast mynt» og «Kast på nytt»: 3D-mynten når den finnes, ellers CSS-mynten.
+  function launchCoinFlip(){
     els.coinPanelPick.hidden = true;
     els.coinPanelResult.hidden = true;
-    els.coinPanelFlip.hidden = false;
-    runCoinFlip();
+    if (!coin3dActive()){
+      els.coinPanelFlip.hidden = false;
+      runCoinFlip();
+      return;
+    }
+    els.coinPanelFlip.hidden = true;
+    coinFlipInProgress = true;
+    var winner = Math.random() < 0.5 ? 'home' : 'away';
+    coin3dToss(winner === 'away' ? 1 : 0, function(){
+      coinFlipInProgress = false;
+      showCoinResult(winner);
+    });
   }
 
   function runCoinFlip(){
     coinFlipInProgress = true;
-    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var reduced = prefersReducedMotion();
     var winner = Math.random() < 0.5 ? 'home' : 'away';
     var duration = reduced ? 500 : 3000;
 
@@ -6192,10 +6816,25 @@
     var color = coinColorById(winner === 'home' ? coinHomeColorId : coinAwayColorId);
     if (!color) return;
     els.coinResultBadge.innerHTML = jerseyIconSvg(color.hex);
-    els.coinResultText.textContent = (winner === 'home' ? 'Hjemmelaget' : 'Bortelaget') +
-      ' (' + color.name.toLowerCase() + ') starter med ballen!';
+    // Samme setning som før («Hjemmelaget (rød) starter med ballen!»), delt i biter så 3D-visningen
+    // kan sette laget stort og fargen som en merkelapp.
+    els.coinResultText.textContent = '';
+    [['coin-result-who', winner === 'home' ? 'Hjemmelaget' : 'Bortelaget'], ['coin-result-paren', ' ('],
+      ['coin-result-color', color.name.toLowerCase()], ['coin-result-paren', ') '], ['coin-result-rest', 'starter med ballen!']
+    ].forEach(function(part){
+      var span = document.createElement('span');
+      span.className = part[0];
+      span.textContent = part[1];
+      els.coinResultText.appendChild(span);
+    });
+    els.coinResultText.style.setProperty('--coin-c', color.hex);
     els.coinPanelFlip.hidden = true;
     els.coinPanelResult.hidden = false;
+    if (coin3dActive()){
+      coin3dS.glowT = 1;
+      coin3dLayout();
+      if (!prefersReducedMotion()) coin3dConfetti(color.hex);
+    }
   }
 
   function initCoinFlip(){
@@ -6269,9 +6908,10 @@
     });
     els.coinFlipStartBtn.addEventListener('click', startCoinFlip);
     els.coinFlipAgainBtn.addEventListener('click', function(){
-      els.coinPanelResult.hidden = true;
-      els.coinPanelFlip.hidden = false;
-      runCoinFlip();
+      if (!coinFlipInProgress) launchCoinFlip();
+    });
+    window.addEventListener('resize', function(){
+      if (els.coinFlipScreen.classList.contains('open')) coin3dResize();
     });
     els.coinFlipDoneBtn.addEventListener('click', closeCoinFlip);
   }
@@ -8481,6 +9121,8 @@
     els.settingsLogoutBtn = qs('settingsLogoutBtn');
     els.coinFlipScreen = qs('coinFlipScreen');
     els.coinFlipCloseBtn = qs('coinFlipCloseBtn');
+    els.coinGlCanvas = qs('coinGlCanvas');
+    els.coinFxCanvas = qs('coinFxCanvas');
     els.coinPanelPick = qs('coinPanelPick');
     els.coinHomeColorGrid = qs('coinHomeColorGrid');
     els.coinAwayColorGrid = qs('coinAwayColorGrid');

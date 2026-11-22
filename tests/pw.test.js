@@ -801,6 +801,123 @@ test('O6 lokalt: uten ?sw=on er service workeren av, og en gammel fjernes', asyn
   await b.close(); srv.close();
 });
 
+// ---------- Myntkast ----------
+// Chromium med programvaretegning, så WebGL finnes også uten skjermkort.
+const GL_ARGS = ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+const RESULT_RE = /^(Hjemmelaget \(rød\)|Bortelaget \(blå\)) starter med ballen!$/;
+async function openCoin(br, srv, design, viewport, init) {
+  const page = await openHome(br, srv, design, viewport, false);
+  const warnings = [];
+  page.on('console', m => { if (/Myntkast 3D/.test(m.text())) warnings.push(m.text()); });
+  page.on('pageerror', e => warnings.push(String(e.message)));
+  if (init) await page.evaluate(init);
+  await page.click('#coinTile');
+  await sleep(600);
+  return { page, warnings };
+}
+for (const design of ['a', 'b', 'c', 'd', 'e']) {
+  test('M-' + design + ' myntkast i 3D: mynten og panelet får plass, stående, liten og liggende telefon, design ' + design, async () => {
+    const srv = await serve({ mockSdk: MOCK_SDK });
+    const br = await chromium.launch({ args: GL_ARGS });
+    for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }, { width: 844, height: 390 }]) {
+      const { page, warnings } = await openCoin(br, srv, design, viewport);
+      const tag = design + ' ' + viewport.width + 'x' + viewport.height;
+      assert.ok(await page.locator('#coinFlipScreen.coin-3d').count(), '3D er i bruk ' + tag);
+      assert.deepStrictEqual(warnings, [], 'shaderen kompilerer ' + tag);
+      assert.ok(await page.locator('#coinGlCanvas').isVisible(), 'lerretet vises ' + tag);
+      assert.ok(await page.locator('#coinPanelFlip').isHidden(), 'CSS-mynten er skjult ' + tag);
+      const size = await page.locator('#coinGlCanvas').evaluate(c => [c.width, c.height]);
+      assert.ok(size[0] >= viewport.width && size[1] >= viewport.height, 'lerretet har skjermens oppløsning ' + tag);
+      await page.locator('#coinFlipStartBtn').scrollIntoViewIfNeeded();
+      const btn = await rectOf(page, '#coinFlipStartBtn'), panel = await rectOf(page, '#coinPanelPick'), close = await rectOf(page, '#coinFlipCloseBtn');
+      assert.ok(btn.bottom <= viewport.height + 1 && btn.right <= viewport.width + 1, '«Kast mynt» kan nås ' + tag);
+      // Fritt felt til mynten: over panelet på høykant, til venstre for det på langs.
+      const free = viewport.width > viewport.height ? panel.left : panel.top + 30 - close.bottom;
+      assert.ok(free >= 100, 'mynten har plass (' + Math.round(free) + ' px) ' + tag);
+      const sw = await rectOf(page, '#coinHomeColorGrid .coin-swatch[data-color="green"]');
+      assert.ok(sw.right - sw.left >= 28, 'fargeknappene er store nok til en finger ' + tag);
+      assert.strictEqual(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'ingen sidelengs scrolling ' + tag);
+      if (process.env.SHOTS) { await sleep(500); await page.screenshot({ path: path.join(process.env.SHOTS, 'mynt-' + design + '-' + viewport.width + '.png') }); }
+      await page.close();
+    }
+    await br.close(); srv.close();
+  });
+}
+test('M1 myntkast i 3D: fargevalg, kast, resultat, kast på nytt og Ferdig', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const br = await chromium.launch({ args: GL_ARGS });
+  // Liten skjerm: programvaretegningen i testen er treg, og kastet går på klokketid.
+  const { page, warnings } = await openCoin(br, srv, 'a', { width: 320, height: 568 });
+  // Like farger stopper kastet med en feilmelding, som før.
+  await page.click('#coinAwayColorGrid .coin-swatch[data-color="red"]');
+  await page.click('#coinFlipStartBtn');
+  assert.ok(await page.locator('#coinColorError').isVisible(), 'feilmelding ved like farger');
+  assert.ok(await page.locator('#coinPanelPick').isVisible());
+  await page.click('#coinAwayColorGrid .coin-swatch[data-color="blue"]');
+  assert.ok(await page.locator('#coinColorError').isHidden());
+  await page.click('#coinFlipStartBtn');
+  await sleep(300);
+  assert.ok(await page.locator('#coinPanelPick').isHidden() && await page.locator('#coinPanelResult').isHidden(), 'bare mynten vises i lufta');
+  if (process.env.SHOTS) { await sleep(900); await page.screenshot({ path: path.join(process.env.SHOTS, 'mynt-kast.png') }); }
+  await page.waitForSelector('#coinPanelResult:not([hidden])', { timeout: 12000 });
+  const first = await page.locator('#coinResultText').textContent();
+  assert.ok(RESULT_RE.test(first), 'resultatsetningen er som før: ' + first);
+  assert.ok(await page.locator('#coinResultBadge').isHidden(), 'gullmerket er erstattet av mynten');
+  assert.ok(await page.locator('.coin-result-who').isVisible() && await page.locator('.coin-result-paren').first().isHidden());
+  if (process.env.SHOTS) { await sleep(400); await page.screenshot({ path: path.join(process.env.SHOTS, 'mynt-resultat.png') }); }
+  await page.click('#coinFlipAgainBtn');
+  await sleep(200);
+  assert.ok(await page.locator('#coinPanelResult').isHidden(), 'nytt kast skjuler resultatet');
+  await page.waitForSelector('#coinPanelResult:not([hidden])', { timeout: 12000 });
+  assert.ok(RESULT_RE.test(await page.locator('#coinResultText').textContent()));
+  await page.click('#coinFlipDoneBtn');
+  assert.strictEqual(await page.locator('#coinFlipScreen.open').count(), 0, 'Ferdig lukker myntkastet');
+  assert.deepStrictEqual(warnings, []);
+  await br.close(); srv.close();
+});
+test('M3 myntkast i 3D: lukket midt i et kast låser ingenting, og åpner på fargevalget igjen', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const br = await chromium.launch({ args: GL_ARGS });
+  const { page, warnings } = await openCoin(br, srv, 'a', { width: 320, height: 568 });
+  await page.click('#coinFlipStartBtn'); await sleep(300);
+  await page.click('#coinFlipCloseBtn'); await sleep(200);
+  assert.strictEqual(await page.locator('#coinFlipScreen.open').count(), 0);
+  await page.click('#coinTile'); await sleep(400);
+  assert.ok(await page.locator('#coinPanelPick').isVisible(), 'tilbake på fargevalget');
+  assert.ok(await page.locator('#coinPanelResult').isHidden(), 'det avbrutte kastet ga ikke noe resultat');
+  await page.click('#coinFlipStartBtn');
+  await page.waitForSelector('#coinPanelResult:not([hidden])', { timeout: 12000 });
+  assert.ok(RESULT_RE.test(await page.locator('#coinResultText').textContent()));
+  assert.deepStrictEqual(warnings, []);
+  await br.close(); srv.close();
+});
+test('M2 myntkast uten WebGL, og når grafikken ryker midt i kastet: CSS-mynten tar over', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const wk = await webkit.launch();
+  const a = await openCoin(wk, srv, 'a', { width: 390, height: 844 }, () => { delete window.WebGLRenderingContext; });
+  assert.strictEqual(await a.page.locator('#coinFlipScreen.coin-3d').count(), 0, 'ingen 3D uten WebGL');
+  assert.ok(await a.page.locator('#coinGlCanvas').isHidden());
+  await a.page.click('#coinFlipStartBtn'); await sleep(300);
+  assert.ok(await a.page.locator('#coinPanelFlip').isVisible(), 'CSS-mynten snurrer');
+  await a.page.waitForSelector('#coinPanelResult:not([hidden])', { timeout: 8000 });
+  assert.ok(RESULT_RE.test(await a.page.locator('#coinResultText').textContent()));
+  assert.ok(await a.page.locator('#coinResultBadge').isVisible(), 'gullmerket vises som før');
+  assert.deepStrictEqual(a.warnings, []);
+  await wk.close();
+  const br = await chromium.launch({ args: GL_ARGS });
+  const b = await openCoin(br, srv, 'a', { width: 390, height: 844 });
+  assert.ok(await b.page.locator('#coinFlipScreen.coin-3d').count());
+  await b.page.click('#coinFlipStartBtn'); await sleep(400);
+  await b.page.locator('#coinGlCanvas').evaluate(c => c.dispatchEvent(new Event('webglcontextlost')));
+  await b.page.waitForSelector('#coinPanelResult:not([hidden])', { timeout: 2000 });
+  assert.ok(RESULT_RE.test(await b.page.locator('#coinResultText').textContent()), 'kastet som var i gang får et resultat');
+  assert.strictEqual(await b.page.locator('#coinFlipScreen.coin-3d').count(), 0);
+  await b.page.click('#coinFlipAgainBtn'); await sleep(300);
+  assert.ok(await b.page.locator('#coinPanelFlip').isVisible(), 'neste kast bruker CSS-mynten');
+  await b.page.waitForSelector('#coinPanelResult:not([hidden])', { timeout: 8000 });
+  await br.close(); srv.close();
+});
+
 (async () => {
   let pass = 0, fail = 0;
   for (const [n, f] of tests) {

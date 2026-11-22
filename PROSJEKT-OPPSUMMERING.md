@@ -87,6 +87,8 @@ Andre `localStorage`-nøkler: `*_session_code_v1`, `*_device_id_v1` (stabil enhe
 
 **Launcher:** «Fortsett kampen» øverst når en kamp finnes. Trenerappen (Fortsett / Ny økt / Bli med med kode), Myntkast, Innstillinger, Historikk (kun innlogget), Mitt lag, «Bruksanvisning · vX.Y» nederst (versjonen åpner endringsloggen `VERSION_HISTORY`).
 
+**Myntkast:** velg lagfarger (lagres lokalt, `spillerbytte_coinflip_colors_v1`), kast, se hvem som starter. Vinneren trekkes før animasjonen. Mynten tegnes med strålesporing i en WebGL-shader (`COIN3D_FS` i `app.js`, ingen bibliotek): preget gullmynt med drakten i emalje, kveldsarena med fire flomlys og myke skygger. Teksturen tegnes på et lerret ved oppstart. Den tegner bare mens skjermen er åpen, og senker oppløsningen selv på trege telefoner. Gnister og konfetti ligger på et eget 2D-lerret, og lyden lages med Web Audio. Uten WebGL, eller hvis grafikken ryker, brukes den gamle CSS-mynten (`#coinPanelFlip`) med samme flyt. Arenaen er mørk i alle fem designene (`.coin-3d` i `style.css`).
+
 **Oppdatering/offline** (samme modell som Anestesiappen, `initAppUpdates`): appen starter alltid fra en komplett lagret kopi, så den er rask med dårlig dekning og virker uten nett. Ved oppstart, når den hentes frem, når nettet er tilbake og hvert 30. minutt mens den er synlig, ber den nettleseren se etter ny `sw.js`. En ny versjon lastes ned i bakgrunnen, og banneret «Versjon X er klar» med **Oppdater nå** og × vises nederst, men ikke mens klokka går på kampskjermen (da dekket det benken): det venter til klokka står. Etter «Oppdater nå» fra kampen kommer treneren rett tilbake til kampen. × spør igjen neste oppstart. Lukkes appen helt uten svar, tar nettleseren selv den nye versjonen i bruk ved neste åpning. «Se etter oppdatering» ligger i versjonsvinduet. Service workeren er av på localhost og lokalt nett, så endrede filer vises straks (`?sw=on` slår den på for å teste oppdateringen). Lokal kamp tegnes med en gang ved oppstart; serveren får maks 3 s (`afterSessionSync`).
 
 ## Design
@@ -144,7 +146,7 @@ RLS slik den faktisk er (sjekket mot produksjon 4. november 2026):
 
 ## Drift
 
-- **Keep-alive:** GitHub slår av planlagte jobber etter 60 dager uten aktivitet i repoet. Jobben kaller derfor «enable»-endepunktet for seg selv hver dag, uten commit (en commit gir en Netlify-deploy). At dette faktisk nullstiller 60-dagersklokka kan ikke testes før det har gått 60 dager, så en ekstra ping fra cron-job.org er anbefalt.
+- **Keep-alive:** GitHub slår av planlagte jobber etter 60 dager uten aktivitet i repoet. Jobben kaller derfor «enable»-endepunktet for seg selv hver dag, uten commit (en commit gir en Netlify-deploy). At dette faktisk nullstiller 60-dagersklokka kan ikke testes før det har gått 60 dager, så cron-job.org pinger i tillegg (man og tor 06.00) `rest/v1/keepalive?select=id&limit=1&apikey=…`. Pek den aldri mot `sessions`: den er stengt og gir 401.
 - **Rydding:** `cleanup_old_sessions` sletter økter uten endring på 60 dager.
 
 ## Kjente begrensninger
