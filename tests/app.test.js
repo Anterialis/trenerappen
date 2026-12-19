@@ -2,7 +2,7 @@ const { makeBackend, loadApp, team, KEYS, sleep } = require('./h');
 const assert = require('assert');
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
-const only = process.argv[2];
+const only = process.argv.slice(2).find(x => !x.startsWith('--')); // navnestart, kjører bare de testene
 const MIN = 60000;
 
 function sharedPair(extra, ownerExtra) {
@@ -736,12 +736,27 @@ test('N-design velges og huskes per enhet', async () => {
   const A = loadApp(be, { storage: { [KEYS.state]: team() } });
   await sleep(5);
   assert.strictEqual(A.t.currentDesign(), 'a');
-  assert.strictEqual(A.qa('#designPicker .design-card').length, 5);
-  A.q('#designPicker [data-design-id="d"]').click();
-  assert.strictEqual(A.w.document.documentElement.getAttribute('data-design'), 'd');
-  assert.strictEqual(A.w.localStorage.getItem('spillerbytte_design_v1'), 'd');
-  assert.ok(A.q('#designPicker .design-card.on').dataset.designId === 'd');
+  assert.strictEqual(A.qa('#designPicker .design-card').length, 3);
+  assert.deepStrictEqual(A.qa('#designPicker .design-name').map(e => e.textContent), ['Klassisk', 'Moderne', 'Stadion']);
+  A.q('#designPicker [data-design-id="c"]').click();
+  assert.strictEqual(A.w.document.documentElement.getAttribute('data-design'), 'c');
+  assert.strictEqual(A.w.localStorage.getItem('spillerbytte_design_v1'), 'c');
+  assert.ok(A.q('#designPicker .design-card.on').dataset.designId === 'c');
   A.close();
+});
+test('N-design2 telefon som hadde et fjernet design (Natt, Oversikt) får Klassisk, også før appen er lastet', async () => {
+  const fs = require('fs'), path = require('path');
+  const init = fs.readFileSync(path.resolve(__dirname, '..', 'design-init.js'), 'utf8');
+  for (const [stored, want] of [['d', 'a'], ['e', 'a'], ['tull', 'a'], ['b', 'b'], ['c', 'c']]) {
+    const A = loadApp(makeBackend(), { storage: { spillerbytte_design_v1: stored } });
+    await sleep(5);
+    assert.strictEqual(A.t.currentDesign(), want, stored);
+    A.w.eval(init);
+    assert.strictEqual(A.w.document.documentElement.getAttribute('data-design'), want, 'design-init: ' + stored);
+    A.close();
+  }
+  const css = fs.readFileSync(path.resolve(__dirname, '..', 'designs.css'), 'utf8');
+  assert.ok(!/data-design="[de]"/.test(css), 'ingen rester i designs.css');
 });
 
 // ---------- SIKKERHET ----------
@@ -1682,6 +1697,153 @@ test('BA2 boblen «Ny her?»: åpner bruksanvisningen, eller forsvinner med ×, 
   B.close();
 });
 
+const rulesFormats = (A) => A.qa('#rulesFormatSeg [data-rules-format]').map(b => b.dataset.rulesFormat).join();
+const defaults = (n) => ({ homeTeamName: 'Laget', homeTeamAbbr: 'LAG', matchDurationMs: 1200000, defaultDurationMs: 180000, fieldSize: n });
+test('RG1 Regler åpner på lagets kampformat, 11v11 er skjult fra start, og formatene har riktig innhold', async () => {
+  const A = loadApp(makeBackend(), { storage: { [KEYS.defaults]: defaults(7) } });
+  await sleep(5);
+  A.click('rulesTile');
+  assert.ok(A.open('rulesScreen'));
+  assert.strictEqual(rulesFormats(A), '3,5,7,9');
+  assert.strictEqual(A.q('#rulesFormatSeg .active').dataset.rulesFormat, '7');
+  const pins = () => A.qa('.rules-pin').map(p => p.dataset.rulesPin);
+  const pick = (f, pin) => { A.q('[data-rules-format="' + f + '"]').click(); if (pin) A.q('[data-rules-pin="' + pin + '"]').click(); return A.q('.rules-card').textContent; };
+  assert.ok(pins().includes('press') && !pins().includes('offside'));
+  // 3v3: innspark, ingen keeper eller hjørnespark. Låst ball er markert 4 m inn fra begge sider og på midten.
+  assert.ok(/Innspark/.test(pick(3, 'side')));
+  ['keeper', 'hjorne', 'straffe', 'press', 'offside'].forEach(id => assert.ok(!pins().includes(id), id + ' finnes ikke i 3v3'));
+  assert.ok(/vantet/.test(pick(3, 'laast')));
+  assert.strictEqual(A.qa('.rules-pitch rect[fill="var(--rv)"][width="4"]').length, 2);
+  assert.strictEqual(A.qa('.rules-pitch circle[r="4"]').length, 1);
+  assert.ok(/minst 5 m unna/.test(pick(5, 'frispark')) && /minst 9,15 m/.test(pick(9, 'frispark')));
+  assert.ok(/nest siste motspiller/.test(pick(9, 'offside')));
+  // Merkelappen som ikke finnes i neste format, faller tilbake i stedet for å stå tom.
+  pick(5);
+  assert.ok(A.q('.rules-card h3').textContent.length > 2);
+  // Pilene går rundt hele lista og tilbake.
+  const first = A.q('.rules-card h3').textContent, n = pins().length;
+  for (let i = 0; i < n; i++) A.q('[data-rules-step="1"]').click();
+  assert.strictEqual(A.q('.rules-card h3').textContent, first);
+  A.click('rulesCloseBtn');
+  assert.ok(!A.open('rulesScreen'));
+  assert.deepStrictEqual(A.errors, []);
+  A.close();
+});
+test('RG2 Innstillinger: bare eget format eller alle, 11v11 på og av, og et 11v11-lag ser alltid sine regler', async () => {
+  const A = loadApp(makeBackend(), { storage: { [KEYS.defaults]: defaults(5) } });
+  await sleep(5);
+  A.click('settingsTile');
+  assert.strictEqual(A.q('#settingsRulesScopeSeg .active').dataset.rulesScope, 'all');
+  assert.strictEqual(A.q('#settingsRules11Toggle').checked, false);
+  A.q('#settingsRules11Toggle').click();
+  A.click('rulesTile');
+  assert.strictEqual(rulesFormats(A), '3,5,7,9,11');
+  A.q('#settingsRulesScopeSeg [data-rules-scope="own"]').click();
+  assert.strictEqual(A.q('#settingsRules11Row').hidden, true);
+  assert.ok(/5 mot 5/.test(A.q('#settingsRulesScopeNote').textContent));
+  A.click('rulesTile');
+  assert.strictEqual(rulesFormats(A), '5');
+  assert.strictEqual(A.q('#rulesFormatSeg').hidden, true);
+  assert.ok(/5 mot 5/.test(A.q('#rulesTitle').textContent));
+  A.q('[data-rules-tab="alle"]').click();
+  assert.strictEqual(A.q('[data-rules-fold="cmp"]'), null, 'ingenting å sammenligne med');
+  A.close();
+  const B = loadApp(makeBackend(), { storage: { [KEYS.defaults]: defaults(11) } });
+  await sleep(5);
+  B.click('rulesTile');
+  assert.strictEqual(rulesFormats(B), '3,5,7,9,11');
+  assert.strictEqual(B.q('#rulesFormatSeg .active').dataset.rulesFormat, '11');
+  B.close();
+  // Økten som er i gang går foran lagets standard.
+  const C = loadApp(makeBackend(), { storage: { [KEYS.state]: Object.assign(team(), { fieldSize: 9 }), [KEYS.defaults]: defaults(3) } });
+  await sleep(5);
+  C.click('rulesTile');
+  assert.strictEqual(C.q('#rulesFormatSeg .active').dataset.rulesFormat, '9');
+  C.close();
+});
+test('RG3 årsklassen i 9v9 og 11v11 endrer regler og huskes', async () => {
+  const A = loadApp(makeBackend(), { storage: { [KEYS.defaults]: defaults(11) } });
+  await sleep(5);
+  A.click('rulesTile');
+  const all = () => { A.q('[data-rules-tab="alle"]').click(); return A.q('#rulesAll').textContent; };
+  assert.ok(/2 × 35/.test(all()) && /størrelse 4/.test(all()));
+  A.q('[data-rules-class="15"]').click();
+  assert.ok(/2 × 40/.test(all()) && /størrelse 5/.test(all()) && /fem minutter ute/.test(all()));
+  A.q('[data-rules-class="v"]').click();
+  assert.ok(/2 × 45/.test(all()) && !/fem minutter ute/.test(all()));
+  assert.strictEqual(JSON.parse(A.w.localStorage.getItem('spillerbytte_rules_v1')).cls['11'], 'v');
+  A.q('[data-rules-format="9"]').click();
+  assert.ok(/40–50 × 58–64/.test(all()));
+  A.q('[data-rules-class="13"]').click();
+  assert.ok(/45–50 × 67–72/.test(all()));
+  const links = A.qa('#rulesAll a').map(a => a.href);
+  assert.ok(links.length === 1 && links[0].startsWith('https://www.fotball.no/') && A.q('#rulesAll a').rel === 'noopener');
+  A.close();
+});
+test('RG4 søk, sammenligning og sjekkliste', async () => {
+  const A = loadApp(makeBackend(), { storage: { [KEYS.defaults]: defaults(5) } });
+  await sleep(5);
+  A.click('rulesTile');
+  A.q('[data-rules-tab="alle"]').click();
+  const search = (q) => { const i = A.q('#rulesSearch'); i.value = q; i.dispatchEvent(new A.w.Event('input', { bubbles: true })); return A.q('#rulesAll'); };
+  assert.ok(search('INNKAST').querySelector('mark'), 'treffet er markert');
+  assert.strictEqual(A.q('#rulesSearch').value, 'INNKAST', 'feltet tegnes ikke på nytt mens man skriver');
+  assert.ok(/Ingen treff/.test(search('<b>xyz').textContent) && !A.q('#rulesAll b'), 'søket skrives ut som tekst');
+  assert.ok(search('').querySelector('[data-rules-fold="spill"]'));
+  const fold = A.q('[data-rules-fold="spill"]'); fold.click();
+  assert.strictEqual(fold.closest('.fold').dataset.open, 'true');
+  assert.ok(!fold.closest('.fold').querySelector('.fold-b').hasAttribute('inert'));
+  A.q('[data-rules-cmp="7"]').click();
+  const row = A.qa('.rules-table tr').find(r => /^Spilletid/.test(r.textContent));
+  assert.ok(/2 × 25 min2 × 30 min/.test(row.textContent) && row.classList.contains('diff'));
+  A.q('[data-rules-tab="trener"]').click();
+  const c = A.qa('[data-rules-check]'); c[0].click();
+  assert.strictEqual(A.q('[data-rules-reset]').hidden, false);
+  A.q('[data-rules-reset]').click();
+  assert.ok(A.qa('[data-rules-check]').every(x => !x.checked) && A.q('[data-rules-reset]').hidden);
+  assert.deepStrictEqual(A.errors, []);
+  A.close();
+});
+test('RG5 9v9 kan velges som kampformat, i Innstillinger og i økten', async () => {
+  const A = loadApp(makeBackend());
+  await sleep(5);
+  A.click('settingsTile');
+  A.q('#settingsFieldFormat [data-size="9"]').click();
+  A.click('settingsSaveBtn');
+  assert.strictEqual(A.t.loadCoachDefaults().fieldSize, 9);
+  A.click('settingsScreenCloseBtn'); A.click('settingsTile');
+  assert.strictEqual(A.q('#settingsFieldFormat .active').dataset.size, '9', 'huskes som 9v9');
+  A.t.openSettings(true);
+  assert.strictEqual(A.q('#fieldFormatSeg .active').dataset.size, '9');
+  assert.strictEqual(A.q('#keeperSeg .active').dataset.keeper, 'on');
+  A.click('rulesTile');
+  assert.strictEqual(A.q('#rulesFormatSeg .active').dataset.rulesFormat, '9');
+  A.close();
+});
+
+test('HJ1 hjemskjermen: lagnavnet står øverst når det er valgt, og valget åpnes fra «Spill kamp»', async () => {
+  const A = loadApp(makeBackend());
+  await sleep(5);
+  const name = A.w.document.getElementById('launcherTeam'), choice = A.w.document.getElementById('launcherChoiceOverlay');
+  assert.strictEqual(name.hidden, true, 'ikke noe lag valgt');
+  A.click('settingsTile');
+  A.w.document.getElementById('settingsHomeName').value = 'Lillevik G2017';
+  A.click('settingsSaveBtn');
+  assert.deepStrictEqual([name.hidden, name.textContent], [false, 'Lillevik G2017']);
+  A.click('settingsScreenCloseBtn');
+  A.click('launcherTile');
+  assert.ok(choice.classList.contains('open'));
+  assert.strictEqual(A.w.document.getElementById('continueSessionChoiceBtn').hidden, true, 'ingen økt å fortsette');
+  A.click('joinSessionChoiceBtn');
+  assert.ok(choice.classList.contains('joining') && choice.classList.contains('open'), 'trykk i kortet lukker det ikke');
+  A.click('launcherChoiceBackBtn');
+  assert.ok(!choice.classList.contains('joining'));
+  choice.click();
+  assert.ok(!choice.classList.contains('open'), 'trykk utenfor kortet lukker');
+  assert.deepStrictEqual(A.errors, []);
+  A.close();
+});
+
 test('V1 versjonen stemmer i app.js og sw.js, og alle filer i APP_SHELL finnes', async () => {
   const fs = require('fs'), path = require('path');
   const ROOT = path.resolve(__dirname, '..');
@@ -1702,5 +1864,5 @@ test('V1 versjonen stemmer i app.js og sw.js, og alle filer i APP_SHELL finnes',
     catch (e) { fail++; failed.push(t.name); console.log('  FEIL ' + t.name + '\n         ' + String(e.message).split('\n')[0]); }
   }
   console.log(`\n${pass} ok, ${fail} feil av ${pass + fail}`);
-  process.exit(0);
+  process.exit(fail ? 1 : 0);
 })();

@@ -177,78 +177,105 @@
      case never actually reached it, only the broken one did. */
 
   /* ---------- Launcher (the very first screen) ---------- */
+  /* Én kolonne: topp, «Fortsett kampen», den store flisen, rader, bunntekst. Alt har fast høyde unntatt
+     den store flisen, som tar det som er igjen. Derfor får alt plass uten scrolling på alle telefoner. */
   .launcher-screen{
     position:absolute; inset:0; z-index:300;
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    display:flex; flex-direction:column; align-items:center; gap:12px;
     background:linear-gradient(165deg, var(--navy-2), var(--navy) 55%, #081120);
-    padding:28px 26px;
+    padding:var(--top-clear-tight) 18px calc(env(safe-area-inset-bottom) + 12px);
+    overflow-x:hidden; overflow-y:auto;
     transition:opacity .3s ease;
   }
   .launcher-screen.hidden{ opacity:0; pointer-events:none; }
+  .launcher-screen > *{ flex:none; width:100%; max-width:420px; }
+  .launcher-top{ display:flex; align-items:flex-start; gap:6px; }
+  .launcher-brand{ flex:1 1 auto; min-width:0; margin:0; padding-top:4px; color:#fff; line-height:1.2; }
+  .launcher-brand b{ display:block; font-size:20px; letter-spacing:-.01em; }
+  .launcher-brand span{ display:block; font-size:13px; color:rgba(255,255,255,.72); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .launcher-brand span[hidden]{ display:none; }
+  .round-btn{
+    flex:none; width:62px; padding:0; display:flex; flex-direction:column; align-items:center; gap:4px;
+    background:none; border:0; font:inherit; font-size:11px; font-weight:600; line-height:1.2; color:rgba(255,255,255,.72); cursor:pointer;
+  }
+  .round-btn:last-child{ margin-right:-8px; }
+  .round-btn-circle{
+    width:40px; height:40px; border-radius:50%; color:#fff;
+    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.22);
+    display:flex; align-items:center; justify-content:center;
+  }
+  .round-btn svg{ width:21px; height:21px; display:block; }
+  .round-btn:active .round-btn-circle{ transform:scale(.92); }
+  .launcher-screen > .launcher-tile{ flex:1 1 0; min-height:150px; max-height:500px; }
   .launcher-tile{
-    position:relative;
-    width:100%; max-width:320px;
+    display:flex; flex-direction:column; padding:0;
     border-radius:26px; overflow:hidden;
     background:rgba(255,255,255,.09);
     border:1px solid rgba(255,255,255,.20);
-    -webkit-backdrop-filter:blur(20px) saturate(160%);
-    backdrop-filter:blur(20px) saturate(160%);
     box-shadow:0 10px 26px rgba(0,0,0,.4);
-    cursor:pointer;
+    font:inherit; color:#fff; text-align:left; cursor:pointer;
     transition:transform .5s cubic-bezier(.22,1,.36,1), box-shadow .5s cubic-bezier(.22,1,.36,1);
   }
   .launcher-tile.lifted{
-    transform:translateY(-12px) scale(1.045);
+    transform:translateY(-8px) scale(1.035);
     box-shadow:0 34px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.35) inset;
   }
-  .launcher-tile-art{
-    width:100%; aspect-ratio:10/7;
-    background:repeating-linear-gradient(180deg, var(--green-1) 0 22px, var(--green-2) 22px 44px);
+  .launcher-tile-art{ flex:1 1 0; min-height:0; width:100%; display:block; }
+  .launcher-tile-art .pitch-1{ fill:var(--green-1); }
+  .launcher-tile-art .pitch-2{ fill:var(--green-2); }
+  .launcher-tile-art .pitch-line{ fill:none; stroke:#fff; stroke-opacity:.6; }
+  .launcher-tile-art .pitch-player{ fill:var(--ui-token, var(--navy-2)); stroke:#fff; }
+  .launcher-tile-body{ flex:none; width:100%; display:flex; align-items:center; gap:12px; padding:13px 16px 14px 18px; }
+  .launcher-tile-text{ flex:1 1 auto; min-width:0; }
+  .launcher-tile-title{ display:block; font-size:22px; line-height:1.15; font-weight:700; letter-spacing:-.01em; }
+  .launcher-tile-sub{ display:block; margin-top:2px; font-size:13.5px; line-height:1.35; color:rgba(255,255,255,.74); }
+  .launcher-tile-go{
+    flex:none; width:46px; height:46px; border-radius:50%;
+    background:var(--accent); color:var(--accent-ink);
+    display:flex; align-items:center; justify-content:center;
   }
-  .launcher-tile-art svg{ width:100%; height:100%; display:block; }
-  .launcher-tile-body{ padding:18px 20px 20px; }
-  .launcher-tile-title{ margin:0 0 5px; font-size:16px; font-weight:700; color:#fff; }
-  .launcher-tile-sub{ margin:0; font-size:13px; line-height:1.45; color:rgba(255,255,255,.72); }
+  .launcher-tile-go svg{ width:22px; height:22px; margin-left:3px; display:block; }
+  .launcher-rows{ display:flex; flex-direction:column; gap:10px; }
   .launcher-credit{
-    margin-top:26px; font-size:12px; font-weight:500; font-style:italic;
-    letter-spacing:.03em; color:rgba(255,255,255,.36);
+    margin:auto 0 -8px; font-size:12px; font-weight:500; text-align:center;
+    color:rgba(255,255,255,.6);
   }
   /* Short "vX.Y" tap target under the credit line - opens
      #versionHistoryModal with the full version + a changelog (see
      VERSION_HISTORY in app.js). Kept visually quiet, same family as
      .launcher-credit above it, so it reads as a footnote, not a button. */
   .launcher-version{
-    display:block; margin:6px auto 0; padding:4px 8px; border:none; background:none;
-    font:inherit; font-size:11px; font-weight:600; letter-spacing:.03em;
-    color:rgba(255,255,255,.3); cursor:pointer;
+    display:block; margin:6px auto 0; padding:7px 8px; border:none; background:none;
+    font:inherit; font-size:12px; font-weight:600;
+    color:rgba(255,255,255,.6); cursor:pointer;
   }
-  .launcher-version:active{ color:rgba(255,255,255,.55); }
+  .launcher-version:active{ color:#fff; }
   @media (prefers-reduced-motion: reduce){
     .launcher-tile{ transition:opacity .3s ease; }
     .launcher-tile.lifted{ transform:none; opacity:.85; }
   }
 
-  /* Glass popup shown on tapping the launcher tile: choose new vs. join an
-     existing session. Nested INSIDE .launcher-tile (which is already
-     position:relative + border-radius + overflow:hidden) so inset:0 makes
-     it exactly cover the tile's full pitch-graphic + body area for free,
-     with matching rounded corners via the parent's clip - no separate
-     sizing/radius to keep in sync. A single element (not an outer
-     transparent overlay + an inner glass card) with one opacity+transform
-     transition, so the opaque background and the text/buttons always
-     appear together - a separate translucent+backdrop-filter card here
-     previously caused a visible lag where the blur "caught up" a beat
-     after the content had already faded in. */
+  /* Valget bak «Spill kamp»: ny økt, fortsett eller bli med. Et kort over hele hjemskjermen, ikke inni
+     flisen: flisen kan være 150 px høy på små telefoner. Trykk utenfor kortet lukker det. */
   .launcher-choice-overlay{
-    position:absolute; inset:0; z-index:5;
-    display:flex; align-items:center; justify-content:center;
-    padding:26px 22px;
-    background:linear-gradient(165deg, var(--navy-2), var(--navy) 65%, #081120);
-    opacity:0; pointer-events:none; transform:scale(1.04);
-    transition:opacity .28s ease, transform .28s ease;
+    position:absolute; inset:0; z-index:305;
+    display:flex; align-items:safe center; justify-content:center; overflow-y:auto;
+    padding:calc(env(safe-area-inset-top) + 16px) 18px calc(env(safe-area-inset-bottom) + 16px);
+    background:rgba(3,8,16,.72);
+    opacity:0; pointer-events:none; visibility:hidden;
+    transition:opacity .22s ease, visibility 0s .22s;
   }
-  .launcher-choice-overlay.open{ opacity:1; pointer-events:auto; transform:scale(1); }
-  .launcher-choice-overlay.shake{ animation:shake .4s; }
+  .launcher-choice-overlay.open{ opacity:1; pointer-events:auto; visibility:visible; transition:opacity .22s ease; }
+  /* Kodefeltet må stå over tastaturet. */
+  .launcher-choice-overlay.joining{ align-items:flex-start; padding-top:calc(var(--top-clear) + 24px); }
+  .launcher-choice-card{
+    position:relative; flex:none; width:100%; max-width:380px; padding:22px 18px 12px; border-radius:24px;
+    background:linear-gradient(165deg, #1d345c, var(--navy-2)); border:1px solid rgba(255,255,255,.2);
+    box-shadow:0 24px 60px rgba(0,0,0,.5);
+    transform:scale(.96); transition:transform .22s ease;
+  }
+  .launcher-choice-overlay.open .launcher-choice-card{ transform:scale(1); }
+  .launcher-choice-overlay.shake .launcher-choice-card{ animation:shake .4s; }
   .launcher-choice-panel{ width:100%; }
   .launcher-choice-title{ margin:0 0 4px; color:#fff; font-size:19px; font-weight:700; text-align:center; }
   .launcher-choice-sub{ margin:0 0 20px; color:rgba(255,255,255,.65); font-size:13px; text-align:center; }
@@ -256,7 +283,7 @@
     display:block; width:100%; padding:14px; margin-bottom:10px;
     border:1px solid rgba(255,255,255,.22); border-radius:var(--radius-sm);
     background:rgba(255,255,255,.08); color:#fff;
-    font-size:15px; font-weight:700; cursor:pointer;
+    font-family:inherit; font-size:15px; font-weight:700; cursor:pointer;
     transition:transform .12s ease, background .15s ease;
   }
   /* Author display:block above beats the browser's default [hidden]{display:
@@ -272,7 +299,7 @@
   .glass-choice-btn.armed{ background:var(--danger); color:#fff; border-color:transparent; }
   .launcher-choice-cancel{
     display:block; width:100%; margin:4px 0 0; padding:10px;
-    background:none; border:none; color:rgba(255,255,255,.5);
+    background:none; border:none; color:rgba(255,255,255,.7); font-family:inherit;
     font-size:14px; font-weight:600; cursor:pointer;
   }
   .launcher-choice-back{
@@ -282,6 +309,7 @@
     display:flex; align-items:center; justify-content:center; cursor:pointer;
   }
   .launcher-join-input{
+    font-family:inherit;
     width:100%; margin:6px 0 12px; text-align:center;
     font-size:28px; font-weight:700; letter-spacing:8px;
     padding:12px; border:1px solid rgba(255,255,255,.25); border-radius:var(--radius-sm);
@@ -297,89 +325,16 @@
   }
   .launcher-join-enter:active{ transform:scale(.94); }
   @media (prefers-reduced-motion: reduce){
-    .launcher-choice-overlay{ transition:opacity .3s ease; transform:none; }
+    .launcher-choice-card{ transform:none; transition:none; }
   }
 
-  /* ---------- Myntkast / Innstillinger launcher tiles + screen ----------
-     .side-col deliberately sets no height of its own: align-items on
-     .launcher-tiles-row is left at flexbox's default (stretch, not
-     flex-start), which hands .side-col the exact same height as
-     .launcher-tile. justify-content:center then centers the fixed-size
-     Myntkast+gap+Innstillinger pair within that stretched height, so
-     Myntkast sits a bit below Trenerappen's own top and Innstillinger a bit
-     above its bottom, symmetrically, by whatever's left over - not a fixed
-     pixel margin that only happens to work for one line count. (An earlier
-     version used space-between to land exactly on both edges - moved off
-     that on purpose, to leave Innstillinger some breathing room from the
-     Historikk tile below it.) */
-  .launcher-tiles-row{ display:flex; gap:12px; width:100%; max-width:380px; }
-  .launcher-tiles-row .launcher-tile{ max-width:none; flex:1 1 auto; min-width:0; }
-  .side-col{ flex:0 0 104px; width:104px; display:flex; flex-direction:column; justify-content:center; gap:14px; }
-  .coin-tile, .settings-tile{
-    position:relative; flex:0 0 auto;
-    width:104px; aspect-ratio:1/1; border-radius:22px; overflow:hidden;
-    border:1px solid rgba(255,255,255,.20);
-    box-shadow:0 10px 26px rgba(0,0,0,.4);
-    cursor:pointer;
-    transition:transform .15s ease, box-shadow .15s ease;
-    display:flex; align-items:center; justify-content:center;
-    /* Excludes the label zone's height from the centering box below, so the
-       icon centers between the tile's top edge and the top of the label -
-       not the tile's true vertical middle, which would sit low once the
-       label scrim visually claims the bottom third. */
-    padding-bottom:32px;
-  }
-  .coin-tile:active, .settings-tile:active{ transform:scale(.96); }
-  .coin-tile{ background:radial-gradient(circle at 35% 28%, #ffe6a8, #d9a02f 55%, #a9760f 100%); }
-  .settings-tile{ background:linear-gradient(160deg,#2c3e52,#1a2738); }
-  .coin-tile-art{ width:40%; height:40%; display:flex; }
-  .coin-tile-art svg{ width:100%; height:100%; display:block; }
-  .settings-tile-art{ width:40%; height:40%; display:flex; }
-  .settings-tile-art svg{ width:100%; height:100%; display:block; }
-  /* Label sits INSIDE the square as an overlay on a bottom scrim, rather
-     than as a strip below it - that extra strip was exactly what made the
-     tile taller than it is wide despite the art itself being square. */
-  .tile-label-scrim{
-    position:absolute; left:0; right:0; bottom:0;
-    padding:16px 6px 8px;
-    background:linear-gradient(to top, rgba(0,0,0,.55), rgba(0,0,0,0));
-  }
-  .tile-label-scrim p{ margin:0; font-size:11.5px; font-weight:700; color:#fff; text-align:center; }
-
-  /* ---------- "Mitt lag" account button ---------- */
-  /* Same status-bar clearance formula as `header` above (see its own long
-     comment for why: a plain 16px/20px sat right under the status bar's
-     translucent overlay, reading as faded/half-invisible - both on
-     notched devices, where env(safe-area-inset-top) alone still wasn't
-     quite enough, AND on rectangular-corner ones, where env() reports 0
-     despite the OS bar still visually sitting there). Reusing the same
-     already-tuned --top-clear instead of re-deriving
-     a new magic number for yet another top-of-screen control. */
-  .account-btn{
-    position:absolute; top:var(--top-clear); right:16px; z-index:1;
-    display:flex; flex-direction:column; align-items:center; gap:4px;
-    background:none; border:none; cursor:pointer; padding:0;
-  }
-  .account-btn-circle{
-    width:34px; height:34px; border-radius:50%;
-    background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.22);
-    -webkit-backdrop-filter:blur(20px) saturate(160%); backdrop-filter:blur(20px) saturate(160%);
-    display:flex; align-items:center; justify-content:center;
-  }
-  .account-btn:active .account-btn-circle{ transform:scale(.92); }
-  .account-label{ font-size:9.5px; font-weight:700; color:rgba(255,255,255,.55); letter-spacing:.02em; }
-
-  /* ---------- Historikk launcher tile ---------- */
+  /* ---------- Radene på hjemskjermen: Regler, Myntkast, Historikk ---------- */
   .history-tile{
-    position:relative;
-    width:100%; max-width:380px; margin-top:12px;
-    display:flex; align-items:center; gap:12px;
-    border-radius:18px; padding:12px 16px;
+    width:100%; min-height:60px; display:flex; align-items:center; gap:12px;
+    border-radius:18px; padding:8px 15px;
     background:rgba(255,255,255,.09); border:1px solid rgba(255,255,255,.20);
-    -webkit-backdrop-filter:blur(20px) saturate(160%);
-    backdrop-filter:blur(20px) saturate(160%);
-    box-shadow:0 10px 26px rgba(0,0,0,.4);
-    cursor:pointer;
+    box-shadow:0 4px 12px rgba(0,0,0,.22);
+    font:inherit; color:#fff; text-align:left; cursor:pointer;
     transition:transform .15s ease;
   }
   .history-tile:active{ transform:scale(.97); }
@@ -400,13 +355,30 @@
   }
   .lock-icon[hidden]{ display:none; }
   .history-tile-icon{ width:30px; height:30px; flex-shrink:0; }
+  .history-tile-icon svg{ width:100%; height:100%; display:block; }
   .history-tile-body{ flex:1 1 auto; min-width:0; }
-  .history-tile-title{ margin:0 0 2px; font-size:14px; font-weight:700; color:#fff; }
+  .history-tile-title{ display:block; font-size:15px; line-height:1.25; font-weight:700; }
   .history-tile-sub{
-    margin:0; font-size:12px; color:rgba(255,255,255,.65); line-height:1.35;
+    display:block; font-size:12.5px; line-height:1.3; color:rgba(255,255,255,.72);
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
-  .history-tile-chevron{ color:rgba(255,255,255,.5); font-size:18px; flex-shrink:0; }
+  .history-tile-chevron{ color:rgba(255,255,255,.6); font-size:18px; flex-shrink:0; }
+
+  /* Små telefoner: radene og bunnteksten gir plass til flisen. */
+  @media (orientation: portrait) and (max-height: 700px){
+    .launcher-screen{ gap:10px; padding-left:16px; padding-right:16px; }
+    .launcher-rows{ gap:8px; }
+    .history-tile{ min-height:50px; padding-top:5px; padding-bottom:5px; }
+    .launcher-tile-body{ padding-top:9px; padding-bottom:10px; }
+  }
+  @media (orientation: portrait) and (max-height: 600px){
+    .launcher-credit{ display:none; }
+  }
+  /* Nettbrett: større flis, ikke bare mer luft. */
+  @media (min-width: 600px) and (min-height: 700px){
+    .launcher-screen > *{ max-width:500px; }
+    .launcher-screen > .launcher-tile{ max-height:560px; }
+  }
 
   .coin-flip-screen{
     position:absolute; inset:0; z-index:310;

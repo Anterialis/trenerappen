@@ -20,9 +20,9 @@ Webapp for André, trener for et guttelag (barnefotball, cup). Holder styr på h
 |---|---|
 | `index.html` | Markup: launcher, bane/benk, alle vinduer/modaler. |
 | `style.css` | Grunn-CSS, og hele design A. |
-| `designs.css` | Fellesdeler for nye komponenter (tokener `--ui-*`) og design B-E, valgt med `html[data-design]`. |
+| `designs.css` | Fellesdeler for nye komponenter (tokener `--ui-*`) og design B og C, valgt med `html[data-design]`. |
 | `design-init.js` | Setter `data-design` før siden tegnes, så det ikke blinker. |
-| `app.js` | All logikk (~9200 linjer), delt i seksjoner under. |
+| `app.js` | All logikk (~10900 linjer), delt i seksjoner under. |
 | `sw.js` | Service worker: appen kjører fra en lagret kopi per versjon, og en ny versjon venter til brukeren trykker «Oppdater nå». **`CACHE_NAME` og `APP_VERSION` i `sw.js` må følge `APP_VERSION` i `app.js`: uten endring her oppdager ingen telefon den nye versjonen** (`tests/` sjekker dette). Nye filer må inn i `APP_SHELL`. |
 | `vendor/` | `supabase-2.118.0.min.js` og `qrcode-generator-2.0.4.js` (lastes først når QR vises). Oppdateres ved å bytte filen og navnet i `index.html`/`app.js` og `APP_SHELL`. |
 | `_headers` | Content-Security-Policy m.m.: bare appens egne filer kan kjøres, data sendes bare til Supabase-prosjektet. Nye eksterne adresser må inn her. |
@@ -32,13 +32,13 @@ Webapp for André, trener for et guttelag (barnefotball, cup). Holder styr på h
 | `tests/` | Testene (`npm test`). Egne avhengigheter, publiseres ikke. |
 | `.github/workflows/keep-supabase-alive.yml` | Daglig: holder seg selv påslått, skriver til `keepalive`, sletter økter eldre enn 60 dager. Se Drift. |
 
-**`app.js` i grove trekk:** konfig, `nowTs` og typedefs → state (`defaultState`, `normalizeState`, lagring) → synk (`pushRemoteState`, `sendRemoteState`, `reconcileWithServer`, `applyServerRow`, `mergeOntoServer`) → operasjoner (`applyOp`, `recordOp`, `setShared`) → konto/historikk/Mitt lag → tidsfunksjoner og rangering → angre → tegning (`renderField/Bench/All`, `updateTimersOnly`, `paintStint`) → trykk/dra/bytte → start/stopp og glemt kampslutt → innstillinger → mål, Kampslutt (`openEndSheet`, `endMatchPeriod`, `applyEndMatch`) → stripe, tips, alarmer, Neste bytte, bytteplan, cup, stall, deling, foreldrevisning, rapport, statistikk, design → `init()` med alle lyttere.
+**`app.js` i grove trekk:** konfig, `nowTs` og typedefs → state (`defaultState`, `normalizeState`, lagring) → synk (`pushRemoteState`, `sendRemoteState`, `reconcileWithServer`, `applyServerRow`, `mergeOntoServer`) → operasjoner (`applyOp`, `recordOp`, `setShared`) → konto/historikk/Mitt lag → tidsfunksjoner og rangering → angre → tegning (`renderField/Bench/All`, `updateTimersOnly`, `paintStint`) → trykk/dra/bytte → start/stopp og glemt kampslutt → innstillinger → mål, Kampslutt (`openEndSheet`, `endMatchPeriod`, `applyEndMatch`) → stripe, tips, alarmer, Neste bytte, bytteplan, cup, stall, deling, foreldrevisning, rapport, statistikk, design, modus, bruksanvisning, regler → `init()` med alle lyttere.
 
 ## State (`state`, versjonert i `STORAGE_KEY`)
 
 `players[{id,name}]`, `onField[]`, `onBench[]`, `fieldTimers/benchTimers{id:{baseElapsedMs,sinceTs}}`, `cumulative{id:{fieldMs,benchMs}}` (total på tvers av kamper i økten), `periodStartCumulative` (baseline for "denne kampen"), `matchClock`, `globalRunning`, `matchDurationMs`, `defaultDurationMs` (byttetid), `swapTimeBasis` (hva byttetiden måler: `'bench'` ventetid eller `'field'` tid på banen; mangler = `'field'`), `fieldSize`, `hasKeeper`, `fieldSlotAssignment` (posisjon per plass), `goalLog`, `eventLog` (tidslinje), `swapCount`, `opponentName/Abbr`, `homeTeamName/Abbr`, `matchHistory` (kamper i økten), `halves`, `halfStage`, `planEnabled`, `cup`, `keeperMs`, `keeperNow`, innstillinger (`rankByCumulative`, `reorgUsesLastMatch`, `swapSuggestionBasis`, `swapSuggestionBenchMode`), deling (`shareEditable`, `sessionOwnerDeviceId`, `participants`, `sessionUid`), og `rev`, `opIds` (siste 300), `matchNo` (telles opp ved Kampslutt og Avslutt økten), `lastActivityAt`, `lastPlayAt`, `continueCount`.
 
-Andre `localStorage`-nøkler: `*_session_code_v1`, `*_device_id_v1` (stabil enhets-id), `*_coach_defaults_v1`, `*_roster_v1` (stallen), `*_coinflip_colors_v1`, `*_wakelock_v1`, `*_design_v1`, `*_ui_mode_v1` (enkel/avansert), `*_manual_hint_v1` (boblen «Ny her?» er sett), `*_sound_whistle_v1`, `*_sound_prewarn_v1`, `*_sound_swap_v1`, `*_server_rev_v1` (siste kjente rev på serveren, per kode), `*_tips_seen_v1`, `*_end_prefs_v1`, `*_keeper_history_v1`, `*_pending_ops_v1`, `*_history_queue_v1`, `*_clock_offset_v1`, `spillerbytte_last_alive` (hjerteslag).
+Andre `localStorage`-nøkler: `*_session_code_v1`, `*_device_id_v1` (stabil enhets-id), `*_coach_defaults_v1`, `*_roster_v1` (stallen), `*_coinflip_colors_v1`, `*_wakelock_v1`, `*_design_v1`, `*_ui_mode_v1` (enkel/avansert), `*_rules_v1` (hvilke regelsett som vises, 11v11, årsklasse), `*_manual_hint_v1` (boblen «Ny her?» er sett), `*_sound_whistle_v1`, `*_sound_prewarn_v1`, `*_sound_swap_v1`, `*_server_rev_v1` (siste kjente rev på serveren, per kode), `*_tips_seen_v1`, `*_end_prefs_v1`, `*_keeper_history_v1`, `*_pending_ops_v1`, `*_history_queue_v1`, `*_clock_offset_v1`, `spillerbytte_last_alive` (hjerteslag).
 
 ## Funksjoner
 
@@ -55,7 +55,7 @@ Andre `localStorage`-nøkler: `*_session_code_v1`, `*_device_id_v1` (stabil enhe
 - **Angre:** stripe i 5 sekunder etter hver handling (bare knappen fanger trykk, resten av stripen slipper fingeren gjennom), og ↩ øverst (20 trinn, kun lokalt). Gjelder bare kamptilstand, aldri innstillinger, eierskap eller motstander. Start/stopp og halvtid brukes også på snapshotene, så angre over en pause eller halvtid verken hopper i tid, starter klokka eller går tilbake til 1. omgang. Endret spillerliste og endringer fra andre enheter tømmer historikken; da skjules stripen, og Angre sier fra i stedet for å ikke gjøre noe.
 
 **Tid**
-- Stoppeklokke per spiller, kampklokke (fryser på kamptiden) med nedtelling/overtid ved siden av. Trykk på klokka: velg kamptid. Byttemerke oransje ved byttetid, pulserende ved 150 %, med lyd. Merke, forvarsel og byttelyd står på det byttetiden måler: utespilleren, eller innbytteren (ring/farget tid i design B–E) når ventetiden styrer.
+- Stoppeklokke per spiller, kampklokke (fryser på kamptiden) med nedtelling/overtid ved siden av. Trykk på klokka: velg kamptid. Byttemerke oransje ved byttetid, pulserende ved 150 %, med lyd. Merke, forvarsel og byttelyd står på det byttetiden måler: utespilleren, eller innbytteren (ring/farget tid i design B og C) når ventetiden styrer.
 - **Omganger:** med to omganger stopper klokka nøyaktig på halvtid (`checkMatchAlarms`), men aldri før siste handling (senkes kamptiden forbi halvtid, stopper den der den er). **Fløyte** ved halvtid og full tid, **forvarsel** 30 s før byttetid, **byttelyd** ved byttetid. Alle tre kan slås av per enhet; forvarsel og byttelyd høres én gang selv om flere spillere når tiden samtidig. iPhone må ha skjermen på; `audioSession` gjør at lyden går gjennom stillebryteren der det støttes.
 - **Rangeringstrekanter** (rød ▲▲/▲ mest, blå ▼/▼▼ minst) etter denne kampen eller total, med buffer mot jevne tider.
 - **Auto-pause** av en gående klokke etter 60 min uten hjerteslag. Hjerteslaget stemples når appen skjules, og et hjerteslag som selv ser et langt opphold kjører sjekkene i stedet for å viske ut hullet. Skjerm-våken per enhet.
@@ -78,35 +78,41 @@ Andre `localStorage`-nøkler: `*_session_code_v1`, `*_device_id_v1` (stabil enhe
 
 **Innstillinger**
 - **Enkel og avansert modus** (per enhet, `*_ui_mode_v1`, bryter øverst i Innstillinger). `html[data-ui-mode="simple"]` skjuler alt med klassen `.adv-only` (CSS i `designs.css`): byttetid måler, keeper, Kampoppførsel, forvarsel, tilgang for andre, overfør økt-eier, bytteplan-, cup- og eksport-lenkene i ⚙. Kampskjermen, Kampslutt og Historikk er like i begge. Skjulte valg beholder verdien sin; hint-linjen nederst (`.simple-only`) sier hvor mange som avviker fra standard og har en knapp som slår på avansert. Første oppstart (`resolveUiMode`, før noe lagres): enheter med lagret kamp, standarder, stall eller økt får avansert, nye får enkel.
-- *Hjemskjermen (Innstillinger):* modus, utseende (fem design), hjemmelag, lagets standarder (kamptid, hva byttetiden måler, kampformat, keeper, omganger), fast stall, Kampoppførsel, denne enheten (skjerm-våken, fløyte, forvarsel, byttelyd), bruksanvisning, logg ut, slett konto. Lagres lokalt, og i `team_settings` for innlogget konto.
+- *Hjemskjermen (Innstillinger):* modus, utseende (tre design), hjemmelag, lagets standarder (kamptid, hva byttetiden måler, kampformat 3, 5, 7, 9 eller 11, keeper, omganger), regler (eget format eller alle, og 11v11 av eller på), fast stall, Kampoppførsel, denne enheten (skjerm-våken, fløyte, forvarsel, byttelyd), bruksanvisning, logg ut, slett konto. Lagres lokalt, og i `team_settings` for innlogget konto.
 - *Under kampen (⚙, «Denne kampen»):* lagnavn, spillere, byttetid, Kampoppførsel for økten, deling, Korriger tid, bytteplan, cup, eksport. Kamptid og kampformat kun ved oppsett av ny økt (kamptid også på klokka). Navn kan rettes på spillere på banen, men de kan ikke fjernes der. Bytteplan, cup og eksport vises ikke mens et nytt lag settes opp, og legger seg ellers oppå vinduet, så det som er skrevet inn består. Eier-valg er låst for andre.
 - **Frammøte:** ved ny økt krysses stallen av med ett trykk, og laget står på banen fra start (de første i lista).
 - **Kampoppførsel** = fire to-knapps-valg (venstre = kun aktuell kamp, høyre = alle kamper i økten).
 - **Tips** første gang (`maybeTip`).
 - **Bruksanvisning** (`#manualScreen`, `renderManual`, tekst i `MANUAL_*`): «Kom i gang» i fem steg, og alle valg i sammenleggbare grupper per skjerm. Viser valgene i brukerens modus, med «Vis alt» (avanserte merket). Symbolforklaringen bor her (`#manualSymbols`); «Symbolforklaring» i ⚙ åpner rett på den. Åpnes fra «Bruksanvisning · v2.5» nederst på hjemskjermen og fra Innstillinger. Nye enheter får boblen «Ny her? Kom i gang tar ett minutt» under lenken én gang.
 
-**Launcher:** «Fortsett kampen» øverst når en kamp finnes. Trenerappen (Fortsett / Ny økt / Bli med med kode), Myntkast, Innstillinger, Historikk (kun innlogget), Mitt lag, «Bruksanvisning · vX.Y» nederst (versjonen åpner endringsloggen `VERSION_HISTORY`).
+**Launcher (hjemskjermen):** øverst appnavnet og lagnavnet (`#launcherTeam`, skjult til et lag er valgt), og to runde knapper: Innstillinger og Mitt lag. Så «Fortsett kampen» når en kamp finnes, den store flisen «Spill kamp» (`#launcherTile`), og radene Regler (blå), Myntkast og Historikk (kun innlogget). Nederst «Bruksanvisning · vX.Y» (versjonen åpner endringsloggen `VERSION_HISTORY`). Flisen åpner et kort over hele skjermen (`#launcherChoiceOverlay`): Fortsett / Ny økt / Bli med med kode. Nye funksjoner legges til som en ny rad.
 
-**Myntkast:** velg lagfarger (lagres lokalt, `spillerbytte_coinflip_colors_v1`), kast, se hvem som starter. Vinneren trekkes før animasjonen. Mynten tegnes med strålesporing i en WebGL-shader (`COIN3D_FS` i `app.js`, ingen bibliotek): preget gullmynt med drakten i emalje, kveldsarena med fire flomlys og myke skygger. Teksturen tegnes på et lerret ved oppstart. Den tegner bare mens skjermen er åpen, og senker oppløsningen selv på trege telefoner. Gnister og konfetti ligger på et eget 2D-lerret, og lyden lages med Web Audio. Uten WebGL, eller hvis grafikken ryker, brukes den gamle CSS-mynten (`#coinPanelFlip`) med samme flyt. Arenaen er mørk i alle fem designene (`.coin-3d` i `style.css`).
+**Regler** (`#rulesScreen`, `renderRules`, data i `RULES*`): åpner på kampformatet i økten, ellers lagets standard (`rulesOwnFormat`; 4v4 og 6v6 følger formatet over). Tre faner:
+- *Banen:* stående bane i riktige mål (`rulesPitchSvg`) med merkelapper (`rulesPins`). Trykk viser regelen i kortet under og markerer sonen eller avstanden. Låst ball er tegnet som 4 m inn fra begge sider og en sirkel på midten.
+- *Alle regler:* søk, nøkkeltall, regler i grupper, sammenligning av to formater, bakgrunn og lenke til NFF.
+- *Trener:* sjekkliste før kamp (huskes bare til appen lukkes) og trenerens ansvar.
+- 9v9 har to regelsett (12 og 13 år) og 11v11 tre (14 år, 15–17 år, voksne). Nøkkelen i `RULES[].x` er «format» eller «format:klasse».
+- 11v11 er skjult fra start. Eget format vises alltid, uansett valg.
+- Tekstene er korte og egne. NFFs regler kan ikke gjengis uten tillatelse, så hele regelverket ligger bak lenker til fotball.no (`RULES_LINKS`). Kildene og datoene står i koden; sjekk dem når NFF gir ut nye regler.
+
+**Myntkast:** velg lagfarger (lagres lokalt, `spillerbytte_coinflip_colors_v1`), kast, se hvem som starter. Vinneren trekkes før animasjonen. Mynten tegnes med strålesporing i en WebGL-shader (`COIN3D_FS` i `app.js`, ingen bibliotek): preget gullmynt med drakten i emalje, kveldsarena med fire flomlys og myke skygger. Teksturen tegnes på et lerret ved oppstart. Den tegner bare mens skjermen er åpen, og senker oppløsningen selv på trege telefoner. Gnister og konfetti ligger på et eget 2D-lerret, og lyden lages med Web Audio. Uten WebGL, eller hvis grafikken ryker, brukes den gamle CSS-mynten (`#coinPanelFlip`) med samme flyt. Arenaen er mørk i alle designene (`.coin-3d` i `style.css`).
 
 **Oppdatering/offline** (samme modell som Anestesiappen, `initAppUpdates`): appen starter alltid fra en komplett lagret kopi, så den er rask med dårlig dekning og virker uten nett. Ved oppstart, når den hentes frem, når nettet er tilbake og hvert 30. minutt mens den er synlig, ber den nettleseren se etter ny `sw.js`. En ny versjon lastes ned i bakgrunnen, og banneret «Versjon X er klar» med **Oppdater nå** og × vises nederst, men ikke mens klokka går på kampskjermen (da dekket det benken): det venter til klokka står. Etter «Oppdater nå» fra kampen kommer treneren rett tilbake til kampen. × spør igjen neste oppstart. Lukkes appen helt uten svar, tar nettleseren selv den nye versjonen i bruk ved neste åpning. «Se etter oppdatering» ligger i versjonsvinduet. Service workeren er av på localhost og lokalt nett, så endrede filer vises straks (`?sw=on` slår den på for å teste oppdateringen). Lokal kamp tegnes med en gang ved oppstart; serveren får maks 3 s (`afterSessionSync`).
 
 ## Design
 
-Fem design under Innstillinger, per enhet (`*_design_v1`), byttes straks. Samme DOM og funksjoner: forskjellen er CSS, pluss at JS alltid setter `--stint`, `data-level`, `--list-order` og `.level-tag`/`.stint-bar` på spillerne.
+Tre design under Innstillinger, per enhet (`*_design_v1`), byttes straks. Samme DOM og funksjoner: forskjellen er CSS, pluss at JS alltid setter `--stint`, `data-level` og `.level-tag` på spillerne. Telefoner som hadde et design som er fjernet (Natt, Oversikt), får Klassisk (`design-init.js` og `currentDesign`).
 - **A Klassisk:** opprinnelig utseende (`style.css`, ingen overstyring).
-- **B Forfinet:** samme oppsett, mørke flater, strammere typografi, ring rundt spillerne.
+- **B Moderne:** samme oppsett, mørke flater, strammere typografi, ring rundt spillerne.
 - **C Stadion:** resultattavle over hele bredden, drakter i farge, navneskilt, knappene nederst.
-- **D Natt:** svart, store tall, aktivitetsringer, flytende knapperad.
-- **E Oversikt:** liste i stedet for bane, sortert etter hvem som står for tur, med tiden som stolper.
 
-B-E: ingen hvite flater, tilstand står også som tekst (BYTT, BYTT NÅ), kontrast minst 4,5:1 på tidene. Nye komponenter bruker `--ui-*`-tokener. `applyFieldDensity` leser padding og `--token-extra` fra `#field`, så designene kan flytte klokka.
+B og C: ingen hvite flater, tilstand står også som tekst (BYTT, BYTT NÅ), kontrast minst 4,5:1 på tidene. Nye komponenter bruker `--ui-*`-tokener. `applyFieldDensity` leser padding og `--token-extra` fra `#field`, så designene kan flytte klokka.
 
 **Statuslinjen:** innhold øverst (knapper, klokke, tekst) holder seg klar av statuslinjen, mens bakgrunnen går helt opp, så iOS kan tone innholdet ut bak den ved scrolling. Avstanden settes med `--top-clear` og `--top-clear-tight` (`style.css`); nytt innhold øverst skal bruke dem. På rotert telefon (landskap, høyde under 500 px) er begge 4 px, siden det ikke er statuslinje eller øy i den kanten. iPad og forhåndsvisningen på Mac beholder stående verdier.
 
 **Små iPhoner på høykant (under 700 px):** banen tar 60-61 % av høyden i stedet for 68-71 %, så benken rommer en hel rad. «BYTT NÅ» står på én linje.
 
-**Hjemskjermen på små flater:** på rotert telefon ligger den i to kolonner (rutene til venstre, «Fortsett kampen» og versjon til høyre), så alt får plass uten scrolling. På høykant under 700 px starter innholdet under «Mitt lag» og kan scrolles om det ikke får plass.
+**Hjemskjermen på små flater:** alt har fast høyde unntatt den store flisen, som tar resten (minst 150 px). Derfor får alt plass uten scrolling, også på 320×568 med kamp i gang og innlogget. På rotert telefon ligger flisen til venstre i full høyde, og resten i en kolonne til høyre.
 
 ## Delt økt (Supabase `sessions`)
 

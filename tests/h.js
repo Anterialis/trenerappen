@@ -12,7 +12,7 @@ function getPath(row, col) {
 }
 
 function makeBackend() {
-  const be = { hasRpc: process.env.HAS_RPC !== '0', tables: { sessions: {}, match_history: {}, team_settings: {}, admins: {} }, clients: [], writes: 0, log: [] };
+  const be = { hasRpc: !process.argv.includes('--uten-funksjoner'), tables: { sessions: {}, match_history: {}, team_settings: {}, admins: {} }, clients: [], writes: 0, log: [] };
   be.insertSession = (code, data, origin) => { be.tables.sessions[code] = { code, data: JSON.parse(JSON.stringify(data)), origin: origin || 'seed', updated_at: new Date().toISOString() }; };
   be.broadcast = (row) => {
     be.clients.forEach(c => c.channels.forEach(ch => {
@@ -285,6 +285,7 @@ function team(extra) {
   }, extra || {});
 }
 const KEYS = { state: 'spillerbytte_v4', code: 'spillerbytte_session_code_v1', dev: 'spillerbytte_device_id_v1', defaults: 'spillerbytte_coach_defaults_v1', lock: 'spillerbytte_history_login_lock_v1' };
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Ganget med tre: på Windows tar setTimeout(0) rundt 15 ms, og en synk mellom to telefoner er flere slike på rad.
+const sleep = (ms) => new Promise(r => setTimeout(r, ms < 1000 ? ms * 3 : ms));
 
 module.exports = { makeBackend, loadApp, team, KEYS, sleep, ROOT, makeClient };

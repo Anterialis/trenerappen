@@ -268,7 +268,7 @@ test('V3 ekte SDK: foreldrelenke bruker bare lesefunksjonen, skriver aldri', asy
   assert.deepStrictEqual(errors, []);
   await b.close(); srv.close();
 });
-for (const design of ['a', 'b', 'c', 'd', 'e']) {
+for (const design of ['a', 'b', 'c']) {
   test('D-' + design + ' WebKit, design ' + design + ': dra-bytte, trykk, Bytt-knapp, mål og Angre virker', async () => {
     const srv = await serve({ mockSdk: MOCK_SDK });
     const br = await webkit.launch();
@@ -329,7 +329,7 @@ test('NB1 WebKit, design A: «Neste bytte» er dempet (ikke mørkeblå) og blir 
   assert.deepStrictEqual(errors, []);
   await br.close(); srv.close();
 });
-for (const design of ['a', 'b', 'c', 'd', 'e']) {
+for (const design of ['a', 'b', 'c']) {
   test('T-' + design + ' statuslinjen: alt interaktivt ligger minst 10 px nedenfor den, design ' + design, async () => {
     const srv = await serve({ mockSdk: MOCK_SDK });
     const br = await webkit.launch();
@@ -369,14 +369,14 @@ async function openMatch(srv, br, design, viewport, touch) {
   await page.click('#launcherResumeBtn'); await sleep(700);
   return page;
 }
-for (const design of ['a', 'b', 'c', 'd', 'e']) {
+for (const design of ['a', 'b', 'c']) {
   test('T-' + design + '2 rotert telefon: ingen luft mot langsiden, design ' + design, async () => {
     const srv = await serve({ mockSdk: MOCK_SDK });
     const br = await webkit.launch();
     const page = await openMatch(srv, br, design, { width: 844, height: 390 }, true);
     assert.strictEqual(await page.locator('#viewport-frame.desktop-preview').count(), 0, 'ekte telefon, ikke forhåndsvisning');
     const topOf = (sel) => page.locator(sel).evaluate(el => el.getBoundingClientRect().top);
-    const sel = (design === 'a' || design === 'b') ? '#undoBtn' : '#matchClock'; // C-E: klokka er høyest i båndet, resten er midtstilt mot den
+    const sel = (design === 'a' || design === 'b') ? '#undoBtn' : '#matchClock'; // C: klokka er høyest i båndet, resten er midtstilt mot den
     const t = await topOf(sel);
     assert.ok(t <= 8, sel + ' ligger på ' + t);
     const clockBottom = await page.locator('#matchCountdown').evaluate(el => el.getBoundingClientRect().bottom);
@@ -412,13 +412,13 @@ async function openHome(br, srv, design, viewport, admin) {
 }
 const rectOf = (page, sel) => page.locator(sel).evaluate(el => { const r = el.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right }; });
 const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-for (const design of ['a', 'b', 'c', 'd', 'e']) {
+for (const design of ['a', 'b', 'c']) {
   test('H-' + design + ' hjemskjermen på rotert telefon: alt synlig uten scrolling, design ' + design, async () => {
     const srv = await serve({ mockSdk: MOCK_SDK });
     const br = await webkit.launch();
     for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }, { width: 568, height: 320 }]) {
       const page = await openHome(br, srv, design, viewport, true);
-      const ids = ['#accountBtn', '#launcherResumeBtn', '#launcherTile', '#coinTile', '#settingsTile', '#historyTile', '#launcherManualBtn', '#launcherVersionBtn'];
+      const ids = ['#accountBtn', '#launcherResumeBtn', '#launcherTile', '#coinTile', '#settingsTile', '#rulesTile', '#historyTile', '#launcherManualBtn', '#launcherVersionBtn'];
       const rects = {};
       for (const sel of ids) {
         const r = rects[sel] = await rectOf(page, sel);
@@ -428,8 +428,8 @@ for (const design of ['a', 'b', 'c', 'd', 'e']) {
       await page.click('#launcherTile'); await page.waitForSelector('#launcherChoiceOverlay.open');
       await sleep(350);
       await page.locator('#launcherChoiceCancelBtn').scrollIntoViewIfNeeded();
-      const cancel = await rectOf(page, '#launcherChoiceCancelBtn'), tile = await rectOf(page, '#launcherTile');
-      assert.ok(cancel.bottom <= tile.bottom, 'Avbryt er klippet av ruta på ' + viewport.width + ': ' + cancel.bottom + ' / ' + tile.bottom);
+      const cancel = await rectOf(page, '#launcherChoiceCancelBtn'), card = await rectOf(page, '.launcher-choice-card');
+      assert.ok(cancel.bottom <= card.bottom && cancel.bottom <= viewport.height, 'Avbryt er klippet på ' + viewport.width + ': ' + cancel.bottom + ' / ' + card.bottom);
       await page.close();
     }
     await br.close(); srv.close();
@@ -448,6 +448,74 @@ test('H2 hjemskjermen på små telefoner: «Mitt lag» ligger ikke oppå noe, og
       assert.ok(version.bottom <= viewport.height, 'versjonsknappen kan nås ' + viewport.width + ' admin=' + admin);
       await page.close();
     }
+  }
+  await br.close(); srv.close();
+});
+test('H3 hjemskjermen: alt får plass uten scrolling, og valget bak «Spill kamp» ligger over hele skjermen', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const br = await webkit.launch();
+  const ids = ['.launcher-brand', '#settingsTile', '#accountBtn', '#launcherResumeBtn', '#launcherTile', '#rulesTile', '#coinTile', '#historyTile', '#launcherManualBtn', '#launcherVersionBtn'];
+  for (const design of ['a', 'b', 'c']) {
+    for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 390, height: 844 }, { width: 820, height: 1180 }]) {
+      const tag = design + ' ' + viewport.width + 'x' + viewport.height;
+      const page = await openHome(br, srv, design, viewport, true);
+      assert.ok(await page.locator('#launcherScreen').evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth), 'ingen scrolling ' + tag);
+      const rects = {};
+      for (const sel of ids) rects[sel] = await rectOf(page, sel);
+      for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) assert.ok(!overlaps(rects[ids[i]], rects[ids[j]]), ids[i] + ' overlapper ' + ids[j] + ' ' + tag);
+      assert.ok(rects['#launcherTile'].bottom - rects['#launcherTile'].top >= 150, 'flisen er stor nok ' + tag);
+      await page.click('#launcherTile'); await page.waitForSelector('#launcherChoiceOverlay.open'); await sleep(300);
+      const card = await rectOf(page, '.launcher-choice-card');
+      assert.ok(card.top >= 0 && card.bottom <= viewport.height, 'kortet får plass ' + tag);
+      await page.click('#joinSessionChoiceBtn');
+      const input = await rectOf(page, '#launcherJoinInput');
+      assert.ok(input.bottom < viewport.height * 0.5, 'kodefeltet står over tastaturet ' + tag);
+      await page.mouse.click(viewport.width / 2, viewport.height - 6); // utenfor kortet
+      assert.strictEqual(await page.locator('#launcherChoiceOverlay.open').count(), 0, 'trykk utenfor lukker ' + tag);
+      await page.close();
+    }
+  }
+  await br.close(); srv.close();
+});
+test('RG6 Regler: merkelappene dekker ikke hverandre, siden får plass, og regelen synes, i alle design og størrelser', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const br = await webkit.launch();
+  const runs = [['a', { width: 390, height: 844 }], ['b', { width: 390, height: 844 }], ['c', { width: 390, height: 844 }], ['a', { width: 360, height: 740 }], ['a', { width: 375, height: 667 }], ['a', { width: 320, height: 568 }], ['c', { width: 844, height: 390 }], ['a', { width: 568, height: 320 }]];
+  for (const [design, viewport] of runs) {
+    const ctx = await br.newContext({ viewport, serviceWorkers: 'block', hasTouch: true, isMobile: true });
+    const page = await ctx.newPage(), errors = [], tag = design + ' ' + viewport.width + 'x' + viewport.height;
+    page.on('pageerror', e => errors.push(String(e)));
+    await page.addInitScript((d) => { localStorage.setItem('spillerbytte_design_v1', d); localStorage.setItem('spillerbytte_rules_v1', JSON.stringify({ scope: 'all', show11: true })); }, design);
+    await page.goto(srv.url); await sleep(300);
+    await page.locator('#rulesTile').tap(); await page.waitForSelector('#rulesScreen.open'); await sleep(350);
+    for (const f of ['3', '5', '7', '9', '11']) {
+      await page.locator('[data-rules-format="' + f + '"]').tap();
+      const bad = await page.evaluate(() => {
+        const pins = [...document.querySelectorAll('.rules-pin')].map(e => [e.textContent, e.getBoundingClientRect()]), out = [];
+        pins.forEach(([t, r], i) => {
+          if (r.left < 0 || r.right > innerWidth) out.push(t + ' utenfor skjermen');
+          pins.slice(i + 1).forEach(([t2, q]) => { if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) out.push(t + ' over ' + t2); });
+        });
+        const b = document.getElementById('rulesBody');
+        if (b.scrollWidth > b.clientWidth + 1) out.push('sidelengs rulling');
+        return out;
+      });
+      assert.deepStrictEqual(bad, [], tag + ' ' + f + 'v' + f);
+    }
+    // Tittelen på regelen er synlig over fanene uten å rulle, og lesbar på flaten.
+    const head = await page.evaluate(() => {
+      const h = document.querySelector('.rules-card h3'), r = h.getBoundingClientRect(), c = getComputedStyle(h).color.match(/\d+/g).map(Number);
+      return { room: document.getElementById('rulesTabs').getBoundingClientRect().top - r.bottom, lum: (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 };
+    });
+    assert.ok(head.room >= 0, tag + ': regelen ligger under fanene ' + head.room);
+    assert.ok(head.lum > 0.8, tag + ': lys tekst ' + head.lum);
+    await page.locator('[data-rules-tab="alle"]').tap();
+    await page.locator('[data-rules-fold="cmp"]').tap(); await sleep(300);
+    assert.ok(await page.evaluate(() => { const b = document.getElementById('rulesBody'); return b.scrollWidth <= b.clientWidth + 1; }), tag + ': sammenligningen får plass i bredden');
+    await page.locator('#rulesCloseBtn').tap(); await sleep(350);
+    assert.ok(!(await page.locator('#rulesScreen').evaluate(e => e.classList.contains('open'))));
+    assert.deepStrictEqual(errors, [], tag);
+    await ctx.close();
   }
   await br.close(); srv.close();
 });
@@ -604,7 +672,7 @@ test('O2c oppdatering: banneret dekker ikke benken mens klokka går, og kommer n
 test('L1 små iPhoner: benken har plass til en hel rad i alle design, og Angre-stripen slipper trykk gjennom', async () => {
   const srv = await serve({ mockSdk: MOCK_SDK });
   const b = await webkit.launch();
-  for (const d of ['a', 'b', 'c', 'd', 'e']) {
+  for (const d of ['a', 'b', 'c']) {
     const ctx = await b.newContext({ viewport: { width: 375, height: 667 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
     const page = await ctx.newPage();
     const ids = ['p1','p2','p3','p4','p5','p6','p7','p8','p9'];
@@ -627,7 +695,7 @@ test('L2 ventetid: innbytterens byttemerke synes i alle design, og bryteren stå
   const srv = await serve({ mockSdk: MOCK_SDK });
   const b = await webkit.launch();
   const shots = process.env.SHOTS;
-  for (const d of ['a', 'b', 'c', 'd', 'e']) {
+  for (const d of ['a', 'b', 'c']) {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
     const page = await ctx.newPage();
     const ids = ['p1','p2','p3','p4'];
@@ -686,7 +754,7 @@ test('L4 enkel modus og bruksanvisning: riktige deler skjules, og bruksanvisning
   const srv = await serve({ mockSdk: MOCK_SDK });
   const b = await webkit.launch();
   const shots = process.env.SHOTS;
-  for (const d of ['a', 'b', 'c', 'd', 'e']) {
+  for (const d of ['a', 'b', 'c']) {
     const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', hasTouch: true, isMobile: true });
     const page = await ctx.newPage();
     await page.addInitScript((dd) => { if (!localStorage.getItem('__seed')) { localStorage.setItem('__seed', '1'); localStorage.setItem('spillerbytte_design_v1', dd); } }, d);
@@ -761,6 +829,7 @@ test('O3 oppdatering: × skjuler til neste oppstart, og versjonen i vinduet ser 
 });
 test('O4 oppdatering: finner ny versjon når appen hentes frem, uten omstart', async () => {
   const { srv, b, page } = await swPage();
+  await askForUpdate(page); // oppstartssjekken må være ferdig, ellers slår nettleseren de to sammen og finner den gamle
   publish(srv, '9.9.9');
   await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
   await page.waitForSelector('#updateBanner:not([hidden])', { timeout: 15000 });
@@ -815,7 +884,7 @@ async function openCoin(br, srv, design, viewport, init) {
   await sleep(600);
   return { page, warnings };
 }
-for (const design of ['a', 'b', 'c', 'd', 'e']) {
+for (const design of ['a', 'b', 'c']) {
   test('M-' + design + ' myntkast i 3D: mynten og panelet får plass, stående, liten og liggende telefon, design ' + design, async () => {
     const srv = await serve({ mockSdk: MOCK_SDK });
     const br = await chromium.launch({ args: GL_ARGS });
@@ -926,5 +995,5 @@ test('M2 myntkast uten WebGL, og når grafikken ryker midt i kastet: CSS-mynten 
     catch (e) { fail++; console.log('  FEIL ' + n + '\n         ' + String(e.message).split('\n').slice(0, 2).join(' | ')); }
   }
   console.log(`\n${pass} ok, ${fail} feil av ${pass + fail}`);
-  process.exit(0);
+  process.exit(fail ? 1 : 0);
 })();

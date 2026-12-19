@@ -21,99 +21,89 @@
 <div id="viewport-frame">
 <div id="app">
   <div id="launcherScreen" class="launcher-screen">
-    <button type="button" class="account-btn" id="accountBtn" aria-label="Mitt lag">
-      <span class="account-btn-circle">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-          <circle cx="12" cy="8.5" r="3.4" stroke="rgba(255,255,255,.8)" stroke-width="1.6"/>
-          <path d="M5 19.5c1.2-3.4 4-5 7-5s5.8 1.6 7 5" stroke="rgba(255,255,255,.8)" stroke-width="1.6" stroke-linecap="round"/>
-        </svg>
-      </span>
-      <span class="account-label">Mitt lag</span>
-    </button>
+    <div class="launcher-top">
+      <p class="launcher-brand"><b>Trenerappen</b><span id="launcherTeam" hidden></span></p>
+      <button type="button" class="round-btn" id="settingsTile">
+        <span class="round-btn-circle" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path fill-rule="evenodd" d="M12 5.4a6.6 6.6 0 1 0 0 13.2a6.6 6.6 0 0 0 0-13.2zm0 3.6a3 3 0 1 1 0 6a3 3 0 0 1 0-6z"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(45 12 12)"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(90 12 12)"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(135 12 12)"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(180 12 12)"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(225 12 12)"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(270 12 12)"/>
+            <rect x="10.4" y="1" width="3.2" height="5.4" rx="1.1" transform="rotate(315 12 12)"/>
+          </svg>
+        </span>
+        <span>Innstillinger</span>
+      </button>
+      <button type="button" class="round-btn" id="accountBtn">
+        <span class="round-btn-circle" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+            <circle cx="12" cy="8.5" r="3.4"/><path d="M5 19.5c1.2-3.4 4-5 7-5s5.8 1.6 7 5"/>
+          </svg>
+        </span>
+        <span>Mitt lag</span>
+      </button>
+    </div>
     <button type="button" id="launcherResumeBtn" class="launcher-resume" hidden>
       <span class="launcher-resume-text"><b>Fortsett kampen</b><span id="launcherResumeSub"></span></span>
       <span aria-hidden="true" class="launcher-resume-arrow">›</span>
     </button>
-    <div class="launcher-tiles-row">
-      <div class="launcher-tile" id="launcherTile">
-        <div class="launcher-tile-art">
-          <svg viewBox="0 0 100 72" xmlns="http://www.w3.org/2000/svg">
-            <rect x="4" y="4" width="92" height="64" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
-            <line x1="50" y1="4" x2="50" y2="68" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
-            <circle cx="50" cy="36" r="14" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
-            <circle cx="50" cy="36" r="1.6" fill="rgba(255,255,255,.55)"/>
-            <rect x="4" y="20" width="16" height="32" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
-            <rect x="80" y="20" width="16" height="32" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.4"/>
+    <button type="button" class="launcher-tile" id="launcherTile">
+      <svg class="launcher-tile-art" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <rect class="pitch-1" x="-100" y="0" width="300" height="10.1"/><rect class="pitch-2" x="-100" y="10" width="300" height="10.1"/><rect class="pitch-1" x="-100" y="20" width="300" height="10.1"/><rect class="pitch-2" x="-100" y="30" width="300" height="10.1"/><rect class="pitch-1" x="-100" y="40" width="300" height="10.1"/><rect class="pitch-2" x="-100" y="50" width="300" height="10.1"/><rect class="pitch-1" x="-100" y="60" width="300" height="10.1"/><rect class="pitch-2" x="-100" y="70" width="300" height="10.1"/><rect class="pitch-1" x="-100" y="80" width="300" height="10.1"/><rect class="pitch-2" x="-100" y="90" width="300" height="10.1"/>
+        <g class="pitch-line"><path d="M-6 50h112M-6-20v140M106-20v140M26-20v28h48v-28M26 120V92h48v28"/><circle cx="50" cy="50" r="15"/></g>
+        <g class="pitch-player"><circle cx="24" cy="62" r="5"/><circle cx="76" cy="62" r="5"/><circle cx="34" cy="38" r="5"/><circle cx="66" cy="38" r="5"/></g>
+      </svg>
+      <span class="launcher-tile-body">
+        <span class="launcher-tile-text">
+          <span class="launcher-tile-title">Spill kamp</span>
+          <span class="launcher-tile-sub">Innbyttere, spilletid og resultat</span>
+        </span>
+        <span class="launcher-tile-go" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 4.5v15a1 1 0 0 0 1.5.9l12.5-7.5a1 1 0 0 0 0-1.8L7.5 3.6A1 1 0 0 0 6 4.5z"/></svg></span>
+      </span>
+    </button>
+    <div class="launcher-rows">
+      <button type="button" class="history-tile rules-tile" id="rulesTile">
+        <span class="history-tile-icon" aria-hidden="true">
+          <svg viewBox="0 0 30 30" fill="none" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="18" r="7" fill="#ffd23f"/><path d="M12 11h15v5h-8" fill="#ffd23f" stroke="#ffd23f" stroke-width="1.5"/>
+            <circle cx="12" cy="18" r="2.6" fill="#1b3f9c"/><path d="M8 5v3M14 3v4M20 4l-2 3" stroke="#fff" stroke-width="2"/>
           </svg>
-        </div>
-        <div class="launcher-tile-body">
-          <p class="launcher-tile-title">Trenerappen</p>
-          <p class="launcher-tile-sub">Spill kamp, få oversikt over innbyttere og spilletid</p>
-        </div>
-
-        <div id="launcherChoiceOverlay" class="launcher-choice-overlay">
-          <div class="launcher-choice-panel" id="launcherChoicePanelChoice">
-            <p class="launcher-choice-title">Trenerappen</p>
-            <p class="launcher-choice-sub">Hvordan vil du starte?</p>
-            <button type="button" id="continueSessionChoiceBtn" class="glass-choice-btn primary" hidden>Fortsett fra forrige økt</button>
-            <div class="confirm-wrap" id="newSessionWrap">
-              <button type="button" id="newSessionChoiceBtn" class="glass-choice-btn primary">Ny økt</button>
-              <span class="confirm-wrap-divider" id="newSessionDivider" hidden aria-hidden="true"></span>
-              <button type="button" id="newSessionCancelBtn" class="confirm-wrap-cancel" hidden aria-label="Avbryt">×</button>
-            </div>
-            <button type="button" id="joinSessionChoiceBtn" class="glass-choice-btn">Delta i eksisterende økt</button>
-            <button type="button" id="launcherChoiceCancelBtn" class="launcher-choice-cancel">Avbryt</button>
-          </div>
-          <div class="launcher-choice-panel" id="launcherChoicePanelJoin" hidden>
-            <button type="button" id="launcherChoiceBackBtn" class="launcher-choice-back" aria-label="Tilbake">‹</button>
-            <p class="launcher-choice-title">Bli med i økt</p>
-            <p class="launcher-choice-sub">Skriv inn koden du har fått</p>
-            <div class="field-invalid-wrap" id="launcherJoinInputWrap">
-              <input type="text" id="launcherJoinInput" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="6" class="launcher-join-input" placeholder="KODE">
-            </div>
-            <p id="launcherJoinError" class="launcher-join-error" hidden>Fant ingen økt med den koden.</p>
-            <button type="button" id="launcherJoinEnterBtn" class="launcher-join-enter" aria-label="Bli med">→</button>
-          </div>
-        </div>
-      </div>
-      <div class="side-col">
-        <div class="coin-tile" id="coinTile">
-          <div class="coin-tile-art" id="coinTileArt"></div>
-          <div class="tile-label-scrim"><p>Myntkast</p></div>
-        </div>
-        <div class="settings-tile" id="settingsTile">
-          <div class="settings-tile-art">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <g fill="#d7e0ea">
-                <circle cx="12" cy="12" r="6.6"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(45 12 12)"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(90 12 12)"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(135 12 12)"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(180 12 12)"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(225 12 12)"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(270 12 12)"/>
-                <rect x="10.4" y="0.6" width="3.2" height="5.4" rx="1.1" transform="rotate(315 12 12)"/>
-              </g>
-              <circle cx="12" cy="12" r="3" fill="#1a2738"/>
-            </svg>
-          </div>
-          <div class="tile-label-scrim"><p>Innstillinger</p></div>
-        </div>
-      </div>
-    </div>
-    <div class="history-tile" id="historyTile" hidden>
-      <div class="history-tile-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <circle cx="12" cy="12" r="8.5" stroke="rgba(255,255,255,.75)" stroke-width="1.4"/>
-          <path d="M12 7.5V12l3.2 2" stroke="rgba(255,255,255,.75)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-      </div>
-      <div class="history-tile-body">
-        <p class="history-tile-title">Historikk</p>
-        <p class="history-tile-sub">Gamle kamper, resultater og spilletid</p>
-      </div>
-      <div class="history-tile-chevron" aria-hidden="true">›</div>
+        </span>
+        <span class="history-tile-body">
+          <span class="history-tile-title">Regler</span>
+          <span class="history-tile-sub">Riktig reglement for laget ditt</span>
+        </span>
+        <span class="history-tile-chevron" aria-hidden="true">›</span>
+      </button>
+      <button type="button" class="history-tile" id="coinTile">
+        <span class="history-tile-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.5" stroke-width="1.5"/><circle cx="12" cy="12" r="5.6" stroke-width="1.1"/><path d="M10.6 10.6l1.6-1v5" stroke-width="1.5"/>
+          </svg>
+        </span>
+        <span class="history-tile-body">
+          <span class="history-tile-title">Myntkast</span>
+          <span class="history-tile-sub">Hvem starter med ballen?</span>
+        </span>
+        <span class="history-tile-chevron" aria-hidden="true">›</span>
+      </button>
+      <button type="button" class="history-tile" id="historyTile" hidden>
+        <span class="history-tile-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/>
+          </svg>
+        </span>
+        <span class="history-tile-body">
+          <span class="history-tile-title">Historikk</span>
+          <span class="history-tile-sub">Gamle kamper og spilletid</span>
+        </span>
+        <span class="history-tile-chevron" aria-hidden="true">›</span>
+      </button>
     </div>
     <p class="launcher-credit">utviklet av André Nanbjør</p>
     <div class="launcher-meta">
@@ -123,6 +113,32 @@
         <button type="button" class="launcher-version" id="launcherVersionBtn" aria-label="Versjonshistorikk"></button>
       </div>
       <p class="manual-hint" id="manualHint" hidden><button type="button" class="manual-hint-open" id="manualHintOpenBtn">↑ Ny her? <b>Kom i gang</b> tar ett minutt</button><button type="button" class="manual-hint-x" id="manualHintCloseBtn" aria-label="Skjul">×</button></p>
+    </div>
+  </div>
+  <div id="launcherChoiceOverlay" class="launcher-choice-overlay" role="dialog" aria-modal="true" aria-label="Spill kamp">
+    <div class="launcher-choice-card">
+      <div class="launcher-choice-panel" id="launcherChoicePanelChoice">
+        <p class="launcher-choice-title">Spill kamp</p>
+        <p class="launcher-choice-sub">Hvordan vil du starte?</p>
+        <button type="button" id="continueSessionChoiceBtn" class="glass-choice-btn primary" hidden>Fortsett fra forrige økt</button>
+        <div class="confirm-wrap" id="newSessionWrap">
+          <button type="button" id="newSessionChoiceBtn" class="glass-choice-btn primary">Ny økt</button>
+          <span class="confirm-wrap-divider" id="newSessionDivider" hidden aria-hidden="true"></span>
+          <button type="button" id="newSessionCancelBtn" class="confirm-wrap-cancel" hidden aria-label="Avbryt">×</button>
+        </div>
+        <button type="button" id="joinSessionChoiceBtn" class="glass-choice-btn">Delta i eksisterende økt</button>
+        <button type="button" id="launcherChoiceCancelBtn" class="launcher-choice-cancel">Avbryt</button>
+      </div>
+      <div class="launcher-choice-panel" id="launcherChoicePanelJoin" hidden>
+        <button type="button" id="launcherChoiceBackBtn" class="launcher-choice-back" aria-label="Tilbake">‹</button>
+        <p class="launcher-choice-title">Bli med i økt</p>
+        <p class="launcher-choice-sub">Skriv inn koden du har fått</p>
+        <div class="field-invalid-wrap" id="launcherJoinInputWrap">
+          <input type="text" id="launcherJoinInput" inputmode="text" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" maxlength="6" class="launcher-join-input" placeholder="KODE">
+        </div>
+        <p id="launcherJoinError" class="launcher-join-error" hidden>Fant ingen økt med den koden.</p>
+        <button type="button" id="launcherJoinEnterBtn" class="launcher-join-enter" aria-label="Bli med">→</button>
+      </div>
     </div>
   </div>
   <div id="coinFlipScreen" class="coin-flip-screen">
@@ -320,6 +336,7 @@
               <button type="button" class="segmented-btn" data-size="3">3v3</button>
               <button type="button" class="segmented-btn" data-size="5">5v5</button>
               <button type="button" class="segmented-btn" data-size="7">7v7</button>
+              <button type="button" class="segmented-btn" data-size="9">9v9</button>
               <button type="button" class="segmented-btn" data-size="11">11v11</button>
             </div>
           </div>
@@ -338,6 +355,30 @@
               <button type="button" class="segmented-btn" data-halves="1">Én periode</button>
               <button type="button" class="segmented-btn" data-halves="2">To omganger</button>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-group">
+        <p class="settings-group-title">Regler</p>
+        <div class="settings-group-card">
+          <div class="stepper-row settings-field-col">
+            <span class="settings-row-label">Regelsett bak «Regler»</span>
+            <div class="segmented dark" id="settingsRulesScopeSeg" role="group" aria-label="Regelsett som vises">
+              <button type="button" class="segmented-btn" data-rules-scope="own">Vårt kampformat</button>
+              <button type="button" class="segmented-btn" data-rules-scope="all">Alle formater</button>
+            </div>
+            <p class="toggle-row-sub" id="settingsRulesScopeNote"></p>
+          </div>
+          <div class="toggle-row" id="settingsRules11Row">
+            <div class="toggle-row-text">
+              <p class="toggle-row-label">Vis 11 mot 11</p>
+              <p class="toggle-row-sub">Regler for 14 år og eldre, og voksne. Spiller dere 11v11, vises det uansett.</p>
+            </div>
+            <label class="toggle dark">
+              <input type="checkbox" id="settingsRules11Toggle">
+              <span class="toggle-slider"></span>
+            </label>
           </div>
         </div>
       </div>
@@ -431,6 +472,24 @@
         <button type="button" id="deleteAccountBtn" class="login-link-btn settings-logout-btn settings-delete-btn">Slett konto</button>
         <p id="deleteAccountNote" class="toggle-row-sub settings-delete-note" hidden></p>
       </div>
+    </div>
+  </div>
+
+  <!-- Regler: bygges av renderRules() i app.js (RULES*). -->
+  <div id="rulesScreen" class="history-screen compact-top rules-screen">
+    <div class="rules-top">
+      <div class="history-header compact-header">
+        <button type="button" id="rulesCloseBtn" class="screen-back-btn" aria-label="Til hjemskjermen">‹</button>
+        <p class="history-title" id="rulesTitle">Regler</p>
+      </div>
+      <div class="segmented dark rules-format" id="rulesFormatSeg" role="group" aria-label="Kampformat"></div>
+      <div class="rules-age" id="rulesAge"></div>
+    </div>
+    <div class="rules-body" id="rulesBody"></div>
+    <div class="rules-tabs" id="rulesTabs" role="group" aria-label="Del av reglene">
+      <button type="button" data-rules-tab="bane">Banen</button>
+      <button type="button" data-rules-tab="alle">Alle regler</button>
+      <button type="button" data-rules-tab="trener">Trener</button>
     </div>
   </div>
 
@@ -617,6 +676,7 @@
             <button type="button" class="segmented-btn" data-size="3">3v3</button>
             <button type="button" class="segmented-btn" data-size="5">5v5</button>
             <button type="button" class="segmented-btn" data-size="7">7v7</button>
+            <button type="button" class="segmented-btn" data-size="9">9v9</button>
             <button type="button" class="segmented-btn" data-size="11">11v11</button>
           </div>
         </div>

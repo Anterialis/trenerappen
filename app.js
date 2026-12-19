@@ -282,6 +282,10 @@
     HOME_TEAM_NAME = name;
     HOME_TEAM_ABBR = abbr;
     if (els.homeTeamLabel && state) renderScore();
+    if (els.launcherTeam){
+      els.launcherTeam.hidden = !name || name === 'Hjemmelag'; // ikke valgt lag ennå
+      els.launcherTeam.textContent = name;
+    }
   }
   // Lagnavnet følger økten, så en medtrener ser samme lag. Eldre økter uten navn bruker enhetens.
   /** @returns {string} */
@@ -322,13 +326,14 @@
 
   // The version shown on the launcher - bump on every push, together with
   // APP_VERSION and CACHE_NAME in sw.js (that change is what phones detect).
-  var APP_VERSION = '2.6.1';
+  var APP_VERSION = '2.6.2';
 
   // Changelog shown in #versionHistoryModal (tapped from the short "vX.Y"
   // footer on the launcher) - newest first, one entry per version bump.
   // Keep each note short (roughly 10-15 words); it's a footnote, not
   // release notes.
   var VERSION_HISTORY = [
+    { version: '2.6.2', text: 'Ny hjemskjerm: «Spill kamp» er den store flisen i midten, og Innstillinger er tannhjulet øverst til høyre. Nytt: Regler viser reglementet for kampformatet deres på en bane, med søk, sammenligning og sjekkliste før kamp. 9v9 kan velges som kampformat. Utseendene er nå Klassisk, Moderne (het Forfinet) og Stadion.' },
     { version: '2.6.1', text: 'Myntkastet er laget på nytt i 3D: en preget gullmynt under flomlys, med lagfargene i emalje, skygger, sakte film på toppen av kastet, gnister og lyd. Trykk på en farge, så snur mynten seg og viser den siden. Brukes akkurat som før.' },
     { version: '2.6.0', text: 'Ny bruksanvisning nederst på hjemskjermen, med symbolforklaringen. Ny modus under Innstillinger: Enkel viser bare det du trenger for å spille kamp, Avansert viser alle valg som før. Telefoner som har brukt appen før, starter i Avansert. Byttetiden kan nå måle hvor lenge innbytteren har ventet, i stedet for hvor lenge utespilleren har spilt. Velg under Byttetid: «Ventetid» eller «Tid på banen» (trykk på i for råd om hva som passer). Ny økt foreslår byttetiden ut fra kamptid og antall innbyttere, og den kan stilles i halve minutter opp til 3. «Neste bytte» foreslår ikke lenger å sette inn igjen spilleren som nettopp gikk ut.' },
     { version: '2.5.1', text: '«Neste bytte» under banen er dempet: lys flate i stedet for mørkeblå, og banneren blir svakt grønn når det er tid for bytte.' },
@@ -3881,20 +3886,19 @@
       '<div class="label">' + escapeHtml(p.name) + '</div>' +
       '<div class="timer' + (farOver ? ' overtime' : timeUp ? ' due' : '') + '">' + formatMs(elapsed) + '</div>' +
       // Vises bare i designene som bruker dem (designs.css).
-      '<div class="level-tag"></div><div class="stint-bar"><i></i></div>';
+      '<div class="level-tag"></div>';
     paintStint(el, stintMs, marks ? state.defaultDurationMs : swapLimits().fieldMs, marks);
     attachTokenEvents(el, id, 'field');
     return el;
   }
 
-  // Hvor langt spilleren er kommet mot byttetiden, for ring og stolpe i designene. Nivået står også
+  // Hvor langt spilleren er kommet mot byttetiden, for ringen i designene. Nivået står også
   // som tekst, så tilstanden aldri bare ligger i en farge. `levels` av: bare framdriften (mot den
   // utregnede tiden på banen når ventetiden styrer), uten merker.
   /** @param {HTMLElement} el @param {number} elapsed @param {number} d @param {boolean} levels */
   function paintStint(el, elapsed, d, levels){
     var level = !levels ? '' : elapsed >= d * OVERTIME_FACTOR ? 'over' : elapsed >= d ? 'due' : elapsed >= d - PREWARN_MS ? 'soon' : '';
     el.style.setProperty('--stint', String(Math.min(1, elapsed / d)));
-    el.style.setProperty('--list-order', String(-Math.floor(elapsed / 1000)));
     if (el.dataset.level !== level){
       el.dataset.level = level;
       var tag = el.querySelector('.level-tag');
@@ -5417,7 +5421,7 @@
   // on the closest preset rather than matching none).
   /** @param {number} n @returns {number} */
   function nearestFormat(n){
-    return [3, 5, 7, 11].reduce(function(a, b){ return Math.abs(b - n) < Math.abs(a - n) ? b : a; });
+    return [3, 5, 7, 9, 11].reduce(function(a, b){ return Math.abs(b - n) < Math.abs(a - n) ? b : a; });
   }
   function updateModalFormatButtons(){
     Array.prototype.forEach.call(els.fieldFormatSeg.children, function(btn){
@@ -5728,15 +5732,6 @@
   // two curved motion arcs swooshing around it to signal "this spins" -
   // distinct from jerseyIconSvg, which is what the coin's FACES show once
   // it lands on a team's color.
-  function coinSpinIconSvg(hex){
-    var stroke = 'rgba(0,0,0,.25)';
-    return '<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
-      '<path d="M6,15 A16,16 0 0,1 15,6" fill="none" stroke="' + hex + '" stroke-width="2.2" stroke-linecap="round" opacity=".6"/>' +
-      '<path d="M34,25 A16,16 0 0,1 25,34" fill="none" stroke="' + hex + '" stroke-width="2.2" stroke-linecap="round" opacity=".6"/>' +
-      '<circle cx="20" cy="20" r="11" fill="' + hex + '" stroke="' + stroke + '" stroke-width="1.6"/>' +
-      '<circle cx="20" cy="20" r="7" fill="none" stroke="' + stroke + '" stroke-width="1.2" opacity=".6"/></svg>';
-  }
-
   function loadCoinFlipColors(){
     try {
       var raw = localStorage.getItem(COINFLIP_COLORS_KEY);
@@ -6467,6 +6462,7 @@
     els.settingsDefaultSwapBasisCumulative.checked = d.swapSuggestionBasis === 'cumulative';
     els.settingsDefaultSwapBenchByPlaytime.checked = d.swapSuggestionBenchMode === 'cumulative';
     refreshChoices();
+    updateRulesSettingsUI();
     els.settingsSavedNote.hidden = true;
     updateSettingsStorageNote();
     els.settingsScreen.classList.add('open');
@@ -6498,6 +6494,7 @@
     // Local cache always gets written, signed in or not - see this
     // function's own doc comment above initAccountAndSettings.
     saveCoachDefaults(defaults);
+    updateRulesSettingsUI(); // notatet nevner kampformatet
     els.settingsSavedNote.textContent = 'Lagret ✓';
     els.settingsSavedNote.hidden = false;
     if (isTeamAccountSignedIn()){
@@ -6838,7 +6835,6 @@
   }
 
   function initCoinFlip(){
-    els.coinTileArt.innerHTML = coinSpinIconSvg('#fff8ea');
     buildCoinColorGrid(els.coinHomeColorGrid, 'home');
     buildCoinColorGrid(els.coinAwayColorGrid, 'away');
     loadCoinFlipColors();
@@ -8297,10 +8293,8 @@
   var DESIGN_KEY = 'spillerbytte_design_v1';
   var DESIGNS = [
     { id: 'a', name: 'Klassisk', desc: 'Slik appen har sett ut til nå.' },
-    { id: 'b', name: 'Forfinet', desc: 'Samme uttrykk, strammere og mørkere gjennom hele appen.' },
-    { id: 'c', name: 'Stadion', desc: 'Resultattavle øverst, ring rundt spillerne og knappene nederst.' },
-    { id: 'd', name: 'Natt', desc: 'Svart og klart, med store tall og aktivitetsringer.' },
-    { id: 'e', name: 'Oversikt', desc: 'Liste i stedet for bane: hvem som står for tur, med tiden som stolper.' }
+    { id: 'b', name: 'Moderne', desc: 'Samme uttrykk, strammere og mørkere gjennom hele appen.' },
+    { id: 'c', name: 'Stadion', desc: 'Resultattavle øverst, ring rundt spillerne og knappene nederst.' }
   ];
   /** @returns {string} */
   function currentDesign(){
@@ -8430,7 +8424,7 @@
   // Symbolforklaringen står i index.html (#manualSymbols), så banens egne merker vises i hvert design.
   var MANUAL_INTRO = 'Trenerappen holder styr på hvem som er på banen og på benken, og hvor lenge. Den sier fra når det er tid for å bytte, så alle får omtrent like mye spilletid.';
   var MANUAL_STEPS = [
-    ['Sett opp laget', 'Trykk Trenerappen og Ny økt. Kryss av hvem som er med i dag. Velg kamptid, format og byttetid.', 'Skriv inn stallen under Innstillinger én gang, så slipper du å skrive navn før hver kamp.'],
+    ['Sett opp laget', 'Trykk Spill kamp og Ny økt. Kryss av hvem som er med i dag. Velg kamptid, format og byttetid.', 'Skriv inn stallen under Innstillinger én gang, så slipper du å skrive navn før hver kamp.'],
     ['Start klokka', 'Trykk ▶ Start. Kampklokka og alle spillerklokkene går.', 'Trykk på kampklokka for å endre kamptiden.'],
     ['Bytt', 'Når det er tid, står det over benken hvem som bør bytte. Trykk Bytt.', 'Du kan også dra en innbytter oppå en utespiller.'],
     ['Mål og angre', 'Trykk på tallet ved klokka for å gi mål. Gjorde du feil? Trykk Angre.', 'Hold inne på tallet for å fjerne et mål.'],
@@ -8440,9 +8434,11 @@
   var MANUAL_SECTIONS = [
     { t: 'Hjemskjermen', items: [
       ['s', 'Fortsett kampen', 'Står øverst når en kamp er i gang. Ett trykk, så er du tilbake.'],
-      ['s', 'Trenerappen', 'Start en ny økt, fortsett den du har, eller bli med i en annens økt med kode.'],
+      ['s', 'Spill kamp', 'Start en ny økt, fortsett den du har, eller bli med i en annens økt med kode.'],
+      ['s', 'Regler', 'Reglene for kampformatet dere spiller, vist på banen. Trykk på en merkelapp, så får du regelen. Søk og sammenlign under «Alle regler», sjekkliste før kamp under «Trener».'],
       ['s', 'Myntkast', 'Kast mynt om avspark eller banehalvdel.'],
-      ['s', 'Mitt lag og Historikk', 'Logg inn for å ha lagets valg på flere telefoner. Lagrede kamper finner du i Historikk.']
+      ['s', 'Historikk', 'Lagrede kamper, med resultat og spilletid. Vises når du er logget inn.'],
+      ['s', 'Innstillinger og Mitt lag', 'De to runde knappene øverst til høyre. Logg inn under Mitt lag for å ha lagets valg på flere telefoner.']
     ]},
     { t: 'Kampen', items: [
       ['s', 'Kampklokka', 'Trykk ▶ Start og Pause. Trykk på klokka for å endre kamptiden. Det lille tallet viser hvor mye som er igjen.'],
@@ -8468,7 +8464,8 @@
     ]},
     { t: 'Innstillinger', items: [
       ['s', 'Enkel eller avansert', 'Enkel viser det du trenger for å spille kamp. Avansert viser alle valg.'],
-      ['s', 'Utseende', 'Fem design. Velg det du ser best ute på banekanten.'],
+      ['s', 'Regler', 'Velg om Regler bare skal vise kampformatet dere spiller, eller alle. 11 mot 11 er skjult til du slår det på.'],
+      ['s', 'Utseende', 'Tre design. Velg det du ser best ute på banekanten.'],
       ['s', 'Stall og lagnavn', 'Skriv inn alle spillerne én gang. Da krysser du bare av hvem som er med.'],
       ['s', 'Lagets standarder', 'Kamptid, format og omganger som en ny økt starter med.'],
       ['a', 'Kampoppførsel', 'Velg «alle kamper i økten» på cup, så jevner spilletiden seg ut over dagen.'],
@@ -8584,6 +8581,563 @@
       }
     });
     updateManualHint();
+  }
+
+  /* ---------------- Regler ---------------- */
+
+  // Korte, egne formuleringer av NFFs regler, én tekst per kampformat. Reglene i sin helhet ligger på
+  // fotball.no (RULES_LINKS): NFF krever tillatelse for gjengivelse, så de skal ikke kopieres inn her.
+  // Kilder: barnefotball 6–12 år (23.06.2023), ungdom 13–17 år (19.05.2022), breddefotball (24.06.2026).
+  var RULES_PREFS_KEY = 'spillerbytte_rules_v1';
+  var RULES_FORMATS = [3, 5, 7, 9, 11];
+  var RULES_LINKS = {
+    barn: ['NFFs regler for barnefotball', 'https://www.fotball.no/lov-og-reglement/spilleregler/spilleregler-og-retningslinjer-barnefotball-6-12ar/'],
+    ungdom: ['NFFs regler for ungdomsfotball', 'https://www.fotball.no/lov-og-reglement/spilleregler/spilleregler-og-retningslinjer---ungdomsfotball-13-16-ar/'],
+    bredde: ['NFFs spilleregler for breddefotball', 'https://www.fotball.no/lov-og-reglement/spilleregler/spilleregler2/']
+  };
+  // Klassen teller bare der samme format har flere regelsett: 9v9 (12 og 13 år) og 11v11.
+  /** @type {Object<string, Array<Array<string>>>} */
+  var RULES_CLASSES = { '9': [['12', '12 år'], ['13', '13 år']], '11': [['14', '14 år'], ['15', '15–17 år'], ['v', 'Voksne']] };
+  // Mål i meter: W/L bane, g målbredde, bw/bd straffesparkfelt, sp straffemerke, d avstand, press pressfri sone.
+  /** @type {Object<string, {n:string, W:number, L:number, g:number, bw:number, bd:number, sp:number, d:number, press:number}>} */
+  var RULES_PITCH = {
+    '3': { n: '3 mot 3', W: 10, L: 15, g: 1.5, bw: 0, bd: 0, sp: 0, d: 3, press: 0 },
+    '5': { n: '5 mot 5', W: 20, L: 30, g: 3, bw: 15, bd: 6, sp: 6, d: 5, press: 15 },
+    '7': { n: '7 mot 7', W: 30, L: 50, g: 5, bw: 21, bd: 8, sp: 8, d: 5, press: 12.5 },
+    '9': { n: '9 mot 9', W: 45, L: 61, g: 5, bw: 21, bd: 8, sp: 8, d: 9.15, press: 0 },
+    '11': { n: '11 mot 11', W: 64, L: 100, g: 7.32, bw: 40.3, bd: 16.5, sp: 11, d: 9.15, press: 0 }
+  };
+  // Nøkkelen er «format» eller «format:klasse»; klassen vinner. Det samme gjelder RULES[].x.
+  /** @type {Object<string, {age:string, facts:Array<Array<string>>, no:string, link:string}>} */
+  var RULES_INFO = {
+    '3': { age: '6–7-årsklassen, 1.–2. klasse', link: 'barn', no: 'straffespark, hjørnespark, offside, gule og røde kort og pressfri sone',
+      facts: [['2 × 20', 'minutter'], ['3', 'uten keeper'], ['3 m', 'avstand'], ['10 × 15', 'meter bane'], ['Str. 4', 'lettball'], ['5', 'i troppen']] },
+    '5': { age: '8–9-årsklassen, 3.–4. klasse', link: 'barn', no: 'offside',
+      facts: [['2 × 25', 'minutter'], ['4 + 1', 'med keeper'], ['5 m', 'avstand'], ['20 × 30', 'meter bane'], ['Str. 4', 'lettball'], ['7', 'i troppen']] },
+    '7': { age: '10–11-årsklassen, 5.–6. klasse', link: 'barn', no: 'offside',
+      facts: [['2 × 30', 'minutter'], ['6 + 1', 'med keeper'], ['5 m', 'avstand'], ['30 × 50', 'meter bane'], ['Str. 4', 'vanlig ball'], ['9', 'i troppen']] },
+    '9': { age: '12-årsklassen, 7. klasse', link: 'barn', no: 'pressfri sone, låst ball og ekstra spiller',
+      facts: [['2 × 35', 'minutter'], ['8 + 1', 'med keeper'], ['9,15 m', 'avstand'], ['40–50', '× 58–64 m'], ['Str. 4', 'vanlig ball'], ['11', 'i troppen']] },
+    '9:13': { age: '13-årsklassen, 8. klasse', link: 'ungdom', no: 'pressfri sone, låst ball og ekstra spiller',
+      facts: [['2 × 35', 'minutter'], ['8 + 1', 'med keeper'], ['9,15 m', 'avstand'], ['45–50', '× 67–72 m'], ['Str. 4', 'vanlig ball'], ['6', 'færrest på banen']] },
+    '11': { age: '14-årsklassen, 9. klasse', link: 'ungdom', no: 'pressfri sone, låst ball og ekstra spiller',
+      facts: [['2 × 35', 'minutter'], ['10 + 1', 'med keeper'], ['9,15 m', 'avstand'], ['90–120', '× 45–90 m'], ['Str. 4', 'vanlig ball'], ['7', 'færrest på banen']] },
+    '11:15': { age: '15–17-årsklassen', link: 'ungdom', no: 'pressfri sone, låst ball og ekstra spiller',
+      facts: [['2 × 40', 'minutter'], ['10 + 1', 'med keeper'], ['9,15 m', 'avstand'], ['90–120', '× 45–90 m'], ['Str. 5', 'vanlig ball'], ['7', 'færrest på banen']] },
+    '11:v': { age: 'Voksne i breddefotballen', link: 'bredde', no: 'pressfri sone, låst ball og ekstra spiller',
+      facts: [['2 × 45', 'minutter'], ['10 + 1', 'med keeper'], ['9,15 m', 'avstand'], ['90–120', '× 45–90 m'], ['Str. 5', 'vanlig ball'], ['7', 'færrest på banen']] }
+  };
+  var RULES_GROUPS = [['spill', 'Spillerne og bytter'], ['start', 'Avspark, innkast og målspark'], ['feil', 'Frispark og feil'], ['bane', 'Tid, bane og ball']];
+
+  /** @returns {Array<{id:string, g:string, t:string, x:Object<string, string>, n:Array<number>}>} */
+  function buildRules(){
+    /** @param {Array<number|string>} keys @param {string} text @param {Object<string, string>} [into] @returns {Object<string, string>} */
+    function same(keys, text, into){
+      var o = into || {};
+      keys.forEach(function(k){ o[k] = text; });
+      return o;
+    }
+    var FLY = 'Flygende, ved midtlinjen. Innbytteren kommer ikke inn før den som byttes ut har forlatt banen. NFF anbefaler minst to reserver, og et lag kan ha høyst sju.';
+    var FLY_YOUTH = 'Flygende, ved midtstreken. Innbytteren kommer ikke inn før den som byttes ut har forlatt banen. Kommer noen for tidlig inn, blir det indirekte frispark til motstanderen, og spilleren får gult kort og fem minutter ute.';
+    var THROW = 'Vendt mot banen, med en del av hver fot på sidelinjen eller utenfor. Ballen kastes med begge hender bakfra og over hodet. Motspillerne er minst 2 m unna. ';
+    var THROW_STRICT = THROW + 'Feil teknikk gir innkast til motstanderen. Det kan ikke scores direkte.';
+    var KEEPER = 'Har en draktfarge som skiller seg ut, og kan bare byttes ved stans i spillet.';
+    var HANDS = 'Bare når hånden eller armen brukes med forsett. Se på om hånden gikk mot ballen, og hvor nær spilleren var.';
+    var HANDS_FULL = 'Når hånden eller armen brukes med forsett, når den gjør kroppen unaturlig større, eller når ballen går i mål fra den. Alt over armhulen er skulder og regnes ikke med.';
+    var BACKPASS = 'Spilles ballen med vilje med foten, eller kastes fra innkast, til egen målvakt, kan målvakten ikke ta den med hendene i eget felt. ';
+    var CARDS = 'Gult kort betyr fem minutter ute. To gule blir rødt, og da spiller laget med én mindre resten av kampen. Høyst to soner samtidig. Lagleder tar tiden, og spilleren venter på klarsignal fra dommeren.';
+    var YOUTH_BALL = 'Vanlig ball, størrelse 4.';
+    var PENALTY = 'For en forseelse i eget straffesparkfelt som gir direkte frispark. ';
+    /** @param {number} m @param {string} dist */
+    function penaltySmall(m, dist){
+      return PENALTY + 'Ballen ligger på merket midt på feltlinjen, ' + m + ' m fra mål. Målvakten står på mållinjen. Andre står utenfor feltet, minst ' + dist + ' m fra merket og ikke nærmere mållinjen enn merket.';
+    }
+    /** @param {string} n @param {string} min */
+    function count(n, min){ return n + ' på hvert lag, inkludert målvakt. Kampen kan ikke starte eller fortsette med færre enn ' + min + '.'; }
+    var LOWER = ' Mangler det spillere, brukes spillformen på nivået under.';
+    /** @param {string} d @param {string} rest */
+    function kickoff(d, rest){ return 'Motspillerne står minst ' + d + ' m unna, og alle er på egen halvdel. ' + rest; }
+    var AGAIN = 'Skytes ballen rett i mål, tas avsparket på nytt. Myntkast avgjør hvem som begynner.';
+    /** @param {string} where */
+    function press(where){
+      return 'Ved målspark går sonen til ' + where + '. Motstanderne kan først krysse presslinjen når en medspiller av den som tok målsparket har berørt ballen. Ellers tas målsparket på nytt. Et hurtig målspark får fortsette.';
+    }
+    /** @param {number} min */
+    function time(min){ return 'To omganger på ' + min + ' minutter. Pausen er 5–15 minutter. Turneringer kan ha kortere tid.'; }
+    /** @param {number} min */
+    function timeBig(min){ return 'To omganger på ' + min + ' minutter. Pausen er høyst 15 minutter.'; }
+    return [
+      { id: 'antall', g: 'spill', t: 'Antall spillere', n: [3], x: {
+        '3': 'Tre på hvert lag, uten målvakt. Kampen kan ikke starte eller fortsette med færre enn to.',
+        '5': count('Fem', 'tre') + LOWER, '7': count('Sju', 'fem') + LOWER, '9': count('Ni', 'seks') + LOWER, '9:13': count('Ni', 'seks'),
+        '11': count('Opptil elleve', 'sju') } },
+      { id: 'bytter', g: 'spill', t: 'Bytter', n: [3], x: same(['9:13', 11], FLY_YOUTH, same([3, 5, 7, 9], FLY, {
+        '11:v': 'Flygende innbytte ved midtstreken er hovedregelen i breddefotballen, og den som byttes ut skal være av banen først. Det er ikke tillatt fra 3. divisjon menn og 2. divisjon kvinner og oppover. Kretsen kan kreve stans i spillet i sine seniorserier.' })) },
+      { id: 'keeper', g: 'spill', t: 'Målvakt', n: [3, 4], x: {
+        '5': KEEPER + ' Målvakten kan spille ballen over midtlinjen (regelnytt fra 1.1.2023).', '7': KEEPER, '9': KEEPER,
+        '11': KEEPER + ' Holder målvakten ballen i hendene i eget felt i mer enn åtte sekunder, får motstanderen hjørnespark.' } },
+      { id: 'ekstra', g: 'spill', t: 'Ekstra spiller', n: [3], x: same([3, 5, 7], 'Ved fire måls forskjell kan laget som ligger under sette inn én ekstra utespiller. Ved tre mål går man tilbake til like mange.') },
+      { id: 'avspark', g: 'start', t: 'Avspark', n: [8], x: {
+        '3': kickoff('3', AGAIN), '5': kickoff('5', AGAIN), '7': kickoff('5', AGAIN),
+        '9': kickoff('9,15', 'Det kan scores direkte i motstanderens mål. Myntkast avgjør hvem som begynner.'),
+        '11': kickoff('9,15', 'Det kan scores direkte i motstanderens mål. Laget som vinner myntkastet, velger mellom avspark og hvilket mål de vil angripe mot.') } },
+      { id: 'side', g: 'start', t: 'Innkast', n: [15], x: same(['9:13', 11], THROW_STRICT, same([5, 7, 9], THROW + 'Feil teknikk gir veiledning og nytt kast, gjentatte feil gir innkast til motstanderen.', {
+        '3': 'Innspark i stedet for innkast. Ballen ligger i ro høyst 1 m fra vantet, og spilleren står på banen. Motspillerne er minst 2 m unna.' })) },
+      { id: 'maalspark', g: 'start', t: 'Målspark', n: [16], x: same([5, 7], 'Målvakten kaster eller sparker. Det kan ikke scores direkte. Motstanderne skal være utenfor den pressfrie sonen.', {
+        '3': 'Uansett hvem som sparker ballen over mållinjen. Ballen legges inntil 1 m ut, og det kan ikke scores direkte.',
+        '9': 'Ballen ligger i ro i straffesparkfeltet og sparkes. Det kan scores direkte. Motspillerne er minst 9,15 m unna.',
+        '11': 'Ballen ligger i ro hvor som helst i målfeltet. Motspillerne er utenfor straffesparkfeltet til ballen er i spill. Det kan scores direkte.' }) },
+      { id: 'press', g: 'start', t: 'Pressfri sone', n: [1, 16], x: { '5': press('midtstreken'), '7': press('midt på egen banehalvdel') } },
+      { id: 'hjorne', g: 'start', t: 'Hjørnespark', n: [17], x: same([5, 7], 'Der mållinjen møter sidelinjen. Motspillerne er minst 5 m unna. Det kan scores direkte.', {
+        '9': 'Der mållinjen møter sidelinjen. Motspillerne er minst 9,15 m unna. Det kan scores direkte.',
+        '11': 'Ballen ligger i ro i hjørnebuen. Motspillerne er minst 9,15 m unna. Det kan scores direkte.' }) },
+      { id: 'dropp', g: 'start', t: 'Dropp', n: [8], x: same([5, 7, 9], 'Til målvakten når spillet ble stoppet i eget felt, ellers til laget som sist berørte ballen. Alle andre står minst 4 m unna.', {
+        '3': 'Til laget som sist berørte ballen. Alle andre står minst 4 m unna.',
+        '11': 'Der ballen var da spillet ble stanset. I straffesparkfeltet får målvakten ballen. Ellers går den til laget som hadde eller ville fått kontroll, og er det tvil, til laget som sist berørte den. Alle andre står minst 4 m unna.' }) },
+      { id: 'frispark', g: 'feil', t: 'Frispark', n: [12, 13], x: same([5, 7], 'Alle er direkte, og motspillerne står minst 5 m unna. Gis når en spiller feller, holder eller dytter, tar ballen med hånden med forsett eller gjør noe farlig.', {
+        '3': 'Alle er indirekte, og motspillerne står minst 3 m unna. Gis når en spiller feller, holder eller dytter, tar ballen med hånden med forsett, gjør noe farlig eller holder seg fast i vantet.',
+        '9': 'Direkte eller indirekte etter de vanlige spillereglene. Motspillerne står minst 9,15 m unna.',
+        '11': 'Direkte eller indirekte, etter hva som skjedde. Motspillerne står minst 9,15 m unna. Er det en mur på tre eller flere, holder angriperne minst 1 m avstand til den.' }) },
+      { id: 'hands', g: 'feil', t: 'Hands', n: [12], x: same([9, 11], HANDS_FULL, same([5, 7], HANDS + ' Målvakten kan aldri straffes for hands i eget felt.', { '3': HANDS })) },
+      { id: 'straffe', g: 'feil', t: 'Straffespark', n: [14], x: {
+        '5': penaltySmall(6, '5'), '7': penaltySmall(8, '5'), '9': penaltySmall(8, '9,15'),
+        '11': PENALTY + 'Ballen ligger på merket, 11 m fra mål. Målvakten har minst en del av én fot på mållinjen når ballen sparkes. Andre står utenfor feltet, bak merket og minst 9,15 m fra det.' } },
+      { id: 'tilbake', g: 'feil', t: 'Tilbakespill', n: [12], x: same([9, 11], BACKPASS + 'Det gir indirekte frispark.', same([5, 7], BACKPASS + 'Gjentatte ganger gir frispark fra midtlinjen.')) },
+      { id: 'laast', g: 'feil', t: 'Låst ball', n: [12, 8], x: same([3, 5, 7], 'Gjelder når ballen er låst mot vantet, bakken eller en motspiller, altså både langs sidene og ute på banen. Er den ikke fri innen fem sekunder, blir det dropp på midten. Alle andre står minst 4 m unna.') },
+      { id: 'offside', g: 'feil', t: 'Offside', n: [11], x: same([9, 11], 'En spiller er i offsideposisjon på motstanderens halvdel når hen er nærmere mållinjen enn både ballen og nest siste motspiller. På linje er ikke offside. Det straffes bare når spilleren deltar i spillet, og aldri rett fra målspark, innkast eller hjørnespark.', same([3, 5, 7], 'Brukes ikke.')) },
+      { id: 'reaksjon', g: 'feil', t: 'Når feil gjentas', n: [5, 12], x: same([7, 9], 'Første gang: påminnelse. Andre gang: bestraffelse.', same(['9:13', 11], CARDS, {
+        '3': 'Dommeren veileder først. Det er ingen gule eller røde kort.',
+        '5': 'Første gang: dommeren opplyser. Andre gang: påminnelse. Tredje gang: bestraffelse.',
+        '11:v': 'Gult kort er en advarsel. To gule eller ett direkte rødt gir utvisning, og laget spiller med én mindre resten av kampen.' })) },
+      { id: 'tid', g: 'bane', t: 'Spilletid', n: [7], x: { '3': time(20), '5': time(25), '7': time(30), '9': time(35), '9:13': timeBig(35), '11': timeBig(35), '11:15': timeBig(40), '11:v': timeBig(45) } },
+      { id: 'maal', g: 'bane', t: 'Bane og mål', n: [1], x: {
+        '3': 'Banen er 10 × 15 m, gjerne med vant eller nett rundt. Minimål, 1,2–1,5 m brede og 0,75–1 m høye. Ingen straffesparkfelt.',
+        '5': 'Banen er 20 × 30 m. Målene er 3 m brede og 2 m høye. Straffesparkfeltet er 15 × 6 m.',
+        '7': 'Banen er 30 × 50 m. Målene er 5 m brede og 2 m høye. Straffesparkfeltet er 21 × 8 m.',
+        '9': 'Banen er 40–50 × 58–64 m. Målene er 5 m brede og 2 m høye. Straffesparkfeltet er 21 × 8 m.',
+        '9:13': 'Banen er 45–50 × 67–72 m. Målene er 5 m brede og 2 m høye. Straffesparkfeltet er 21 × 8 m.',
+        '11': 'Banen er 90–120 m lang og 45–90 m bred. Målene er 7,32 m brede og 2,44 m høye. Målfeltet går 5,5 m ut, straffesparkfeltet 16,5 m, og straffemerket er 11 m fra mål.' } },
+      { id: 'ball', g: 'bane', t: 'Ball', n: [2], x: same(['9:13', 11], YOUTH_BALL, same([3, 5], 'Lettball størrelse 4: 64–66 cm i omkrets og 290–320 g.', same([7, 9], 'Vanlig ball størrelse 4: 64–66 cm i omkrets og 350–390 g.', same(['11:15', '11:v'], 'Vanlig ball størrelse 5: 68–70 cm i omkrets og 410–450 g.')))) },
+      { id: 'serie', g: 'bane', t: 'Seriespill', n: [], x: same([5, 7, 9, 11], 'Det er seriespill.', { '3': 'Det er ikke seriespill i 3 mot 3.' }) }
+    ];
+  }
+  var RULES = buildRules();
+  // [tekst, regelnummer, formater den gjelder fra/til]
+  /** @type {Array<{t:string, n:number, min:number, max:number}>} */
+  var RULES_CHECK = [
+    { t: 'Kampball og reserveballer, hjemmelaget har ansvaret', n: 2, min: 3, max: 11 },
+    { t: 'Leggbeskyttere på innsiden av strømpene', n: 4, min: 3, max: 11 },
+    { t: 'Ingen smykker, klokker eller armbånd, heller ikke teipet over', n: 4, min: 3, max: 11 },
+    { t: 'Egen draktfarge til målvakten', n: 4, min: 5, max: 11 },
+    { t: 'En linjevakt hvis dommeren ber om det', n: 6, min: 3, max: 9 }
+  ];
+  // Rad, så én verdi per format i samme rekkefølge som RULES_FORMATS.
+  var RULES_COMPARE = [
+    ['Keeper', 'Nei', 'Ja', 'Ja', 'Ja', 'Ja'],
+    ['Bane', '10 × 15 m', '20 × 30 m', '30 × 50 m', '40–50 × 58–64 m', '90–120 × 45–90 m'],
+    ['Mål', '1,2–1,5 × 0,75–1 m', '3 × 2 m', '5 × 2 m', '5 × 2 m', '7,32 × 2,44 m'],
+    ['Straffesparkfelt', 'Nei', '15 × 6 m', '21 × 8 m', '21 × 8 m', '16,5 m ut fra mål'],
+    ['Ball', 'Lettball str. 4', 'Lettball str. 4', 'Vanlig str. 4', 'Vanlig str. 4', 'Str. 4, str. 5 fra 15 år'],
+    ['Spilletid', '2 × 20 min', '2 × 25 min', '2 × 30 min', '2 × 35 min', '2 × 35, 40 eller 45 min'],
+    ['Færrest spillere', '2', '3', '5', '6', '7'],
+    ['Avstand', '3 m', '5 m', '5 m', '9,15 m', '9,15 m'],
+    ['Frispark', 'Indirekte', 'Direkte', 'Direkte', 'Begge deler', 'Begge deler'],
+    ['Straffespark', 'Nei', 'Fra 6 m', 'Fra 8 m', 'Fra 8 m', 'Fra 11 m'],
+    ['Over sidelinjen', 'Innspark, 2 m', 'Innkast, 2 m', 'Innkast, 2 m', 'Innkast, 2 m', 'Innkast, 2 m'],
+    ['Over mållinjen', 'Alltid målspark', 'Målspark eller hjørnespark', 'Målspark eller hjørnespark', 'Målspark eller hjørnespark', 'Målspark eller hjørnespark'],
+    ['Pressfri sone', 'Nei', 'Til midtstreken', 'Til midt på egen halvdel', 'Nei', 'Nei'],
+    ['Låst ball', 'Dropp på midten', 'Dropp på midten', 'Dropp på midten', 'Nei', 'Nei'],
+    ['Ekstra spiller', 'Ved 4 mål', 'Ved 4 mål', 'Ved 4 mål', 'Nei', 'Nei'],
+    ['Offside', 'Nei', 'Nei', 'Nei', 'Ja', 'Ja'],
+    ['Seriespill', 'Nei', 'Ja', 'Ja', 'Ja', 'Ja']
+  ];
+  /** @type {Object<string, string>} */
+  var RULES_PIN_LABELS = { maal: 'Mål', hjorne: 'Hjørne', straffe: 'Straffe', side: 'Innkast', frispark: 'Frispark', offside: 'Offside', bytter: 'Bytter', avspark: 'Avspark', press: 'Pressfri sone', laast: 'Låst ball', maalspark: 'Målspark', keeper: 'Keeper' };
+
+  var rulesUi = { f: 3, tab: 'bane', pin: 'avspark', q: '', cmp: 0 };
+  /** @type {Object<string, boolean>} */
+  var rulesOpen = {};
+  /** @type {Object<string, boolean>} */
+  var rulesChecked = {};
+
+  // Per enhet: vis bare eget kampformat eller alle, om 11v11 er med, og årsklassen der den teller.
+  /** @returns {{scope:'own'|'all', show11:boolean, cls:Object<string, string>}} */
+  function rulesPrefs(){
+    /** @type {any} */
+    var p = null;
+    try { p = JSON.parse(localStorage.getItem(RULES_PREFS_KEY) || 'null'); } catch(e){}
+    p = p && typeof p === 'object' ? p : {};
+    return { scope: p.scope === 'own' ? 'own' : 'all', show11: p.show11 === true, cls: p.cls && typeof p.cls === 'object' ? p.cls : {} };
+  }
+  /** @param {(p: {scope:'own'|'all', show11:boolean, cls:Object<string, string>}) => void} change */
+  function saveRulesPrefs(change){
+    var p = rulesPrefs();
+    change(p);
+    try { localStorage.setItem(RULES_PREFS_KEY, JSON.stringify(p)); } catch(e){}
+  }
+  // Kampformatet i økten som er i gang, ellers lagets standard. 4v4 og 6v6 følger formatet over.
+  /** @returns {number} */
+  function rulesOwnFormat(){
+    var n = state.players.length ? state.fieldSize : loadCoachDefaults().fieldSize;
+    return RULES_FORMATS.filter(function(f){ return f >= n; })[0] || 11;
+  }
+  /** @returns {Array<number>} */
+  function rulesVisibleFormats(){
+    var p = rulesPrefs(), own = rulesOwnFormat();
+    return RULES_FORMATS.filter(function(f){ return f === own || (p.scope === 'all' && (f !== 11 || p.show11)); });
+  }
+  /** @param {number} f @returns {string} */
+  function rulesClass(f){
+    var list = RULES_CLASSES[f];
+    if (!list) return '';
+    var c = rulesPrefs().cls[f];
+    return list.some(function(x){ return x[0] === c; }) ? c : list[0][0];
+  }
+  /** @param {{x:Object<string, string>}} r @param {number} f @returns {string} */
+  function ruleText(r, f){ return r.x[f + ':' + rulesClass(f)] || r.x[f] || ''; }
+  /** @param {{id:string, t:string}} r @param {number} f @returns {string} */
+  function ruleTitle(r, f){
+    if (r.id === 'side' && f === 3) return 'Innspark';
+    if (r.id === 'reaksjon' && (f === 11 || rulesClass(f) === '13')) return 'Gule og røde kort';
+    return r.t;
+  }
+  /** @param {number} f */
+  function rulesInfo(f){ return RULES_INFO[f + ':' + rulesClass(f)] || RULES_INFO[f]; }
+  /** @param {number} f @returns {Array<{id:string, x:number, y:number, t:string}>} */
+  function rulesPins(f){
+    var big = f >= 9, p = RULES_PITCH[f];
+    /** @type {Array<[string, number, number, boolean]>} */
+    var all = [
+      ['maal', .5, 0, true], ['hjorne', .94, 0, f > 3], ['straffe', .5, .13, f > 3], ['side', .97, big ? .27 : .3, true], ['frispark', .22, big ? .27 : .3, true],
+      ['offside', .55, .39, big], ['bytter', .03, .5, true], ['avspark', .5, .5, true], ['press', f === 7 ? .66 : .61, f === 7 ? .72 : .69, p.press > 0],
+      ['laast', .06, f === 3 ? .7 : .67, f < 9], ['maalspark', f === 3 ? .5 : .26, f === 3 ? .9 : .88, true], ['keeper', .5, 1, f > 3]
+    ];
+    return all.filter(function(q){ return q[3]; }).map(function(q){
+      return { id: q[0], x: q[1], y: q[2], t: q[0] === 'side' && f === 3 ? 'Innspark' : RULES_PIN_LABELS[q[0]] };
+    });
+  }
+
+  // Banen i meter, eget mål nederst. `z` er regelen som skal markeres. Fargene (--rz, --rv) settes i designs.css.
+  /** @param {number} f @param {string} z @returns {string} */
+  function rulesPitchSvg(f, z){
+    var p = RULES_PITCH[f], W = p.W, L = p.L, D = p.d, c = W / 2, m = W * .09, u = W / 200;
+    var dl = String(D).replace('.', ',') + ' m';
+    var line = 'stroke="#fff" fill="none" stroke-width="' + 1.7 * u + '"', da = ' stroke-dasharray="' + 7 * u + ' ' + 4 * u + '"';
+    var s = '';
+    /** @param {number} x @param {number} y @param {number} w @param {number} h @param {string} [k] */
+    function zone(x, y, w, h, k){ s += '<rect x="' + x + '" y="' + y + '" width="' + w + '" height="' + h + '" fill="' + (k || 'var(--rz)') + '" fill-opacity=".32"/>'; }
+    /** @param {number} x1 @param {number} y1 @param {number} x2 @param {number} y2 @param {string} [k] */
+    function dash(x1, y1, x2, y2, k){ s += '<line x1="' + x1 + '" y1="' + y1 + '" x2="' + x2 + '" y2="' + y2 + '" stroke="' + (k || 'var(--rz)') + '" stroke-width="' + 2.6 * u + '"' + da + '/>'; }
+    /** @param {number} x @param {number} y @param {number} r */
+    function ring(x, y, r){ s += '<circle cx="' + x + '" cy="' + y + '" r="' + r + '" fill="var(--rz)" fill-opacity=".3" stroke="var(--rz)" stroke-width="' + 2.4 * u + '"' + da + '/>'; }
+    /** @param {number} x @param {number} y */
+    function ball(x, y){ s += '<circle cx="' + x + '" cy="' + y + '" r="' + 4.5 * u + '" fill="#fff" stroke="#10231a" stroke-width="' + 1.4 * u + '"/>'; }
+    /** @param {number} x @param {number} y @param {string} fill */
+    function man(x, y, fill){ s += '<circle cx="' + x + '" cy="' + y + '" r="' + 7 * u + '" fill="' + fill + '" stroke="#fff" stroke-width="' + 1.8 * u + '"/>'; }
+    /** @param {number} x @param {number} y @param {string} t */
+    function label(x, y, t){ s += '<text x="' + x + '" y="' + y + '" font-size="' + 15 * u + '" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central" stroke="#0d3a1f" stroke-width="' + 3.6 * u + '" paint-order="stroke">' + t + '</text>'; }
+
+    for (var i = 0; i < 10; i++) s += '<rect x="' + -m + '" y="' + (-m + i * (L + 2 * m) / 10) + '" width="' + (W + 2 * m) + '" height="' + ((L + 2 * m) / 10 + .02) + '" fill="' + (i % 2 ? '#1b6b39' : '#1f7a41') + '"/>';
+    if ((z === 'press' || z === 'maalspark') && p.press){ zone(0, L - p.press, W, p.press); dash(0, L - p.press, W, L - p.press); }
+    if (z === 'maalspark' && f === 11) zone(c - p.bw / 2, L - p.bd, p.bw, p.bd);
+    if (z === 'laast'){ zone(0, 0, 4, L, 'var(--rv)'); zone(W - 4, 0, 4, L, 'var(--rv)'); dash(4, 0, 4, L, 'var(--rv)'); dash(W - 4, 0, W - 4, L, 'var(--rv)'); }
+    if (z === 'offside') zone(0, 0, W, L * .2);
+    if (z === 'straffe') zone(c - p.bw / 2, 0, p.bw, p.bd);
+
+    s += '<rect x="0" y="0" width="' + W + '" height="' + L + '" ' + line + '/><line x1="0" y1="' + L / 2 + '" x2="' + W + '" y2="' + L / 2 + '" ' + line + '/><circle cx="' + c + '" cy="' + L / 2 + '" r="' + 2 * u + '" fill="#fff"/>';
+    if (f === 11){
+      s += '<circle cx="' + c + '" cy="' + L / 2 + '" r="9.15" ' + line + '/>';
+      [0, L - 5.5].forEach(function(y){ s += '<rect x="' + (c - 9.16) + '" y="' + y + '" width="18.32" height="5.5" ' + line + '/>'; });
+    }
+    if (p.bw) [0, 1].forEach(function(own){
+      s += '<rect x="' + (c - p.bw / 2) + '" y="' + (own ? L - p.bd : 0) + '" width="' + p.bw + '" height="' + p.bd + '" ' + line + '/><circle cx="' + c + '" cy="' + (own ? L - p.sp : p.sp) + '" r="' + 2.6 * u + '" fill="#fff"/>';
+    });
+    [-m * .55, L].forEach(function(y){
+      var on = z === 'maal' || (z === 'keeper' && y > 0);
+      s += '<rect x="' + (c - p.g / 2) + '" y="' + y + '" width="' + p.g + '" height="' + m * .55 + '" stroke="#fff" stroke-width="' + 2.4 * u + '" fill="' + (on ? 'var(--rz)' : 'rgba(255,255,255,.2)') + '"/>';
+    });
+
+    if (z === 'avspark'){ ring(c, L / 2, D); label(c, L / 2 + Math.max(D * .72, 24 * u), dl); ball(c, L / 2); }
+    if (z === 'laast'){
+      ring(c, L / 2, 4); ball(c, L / 2); label(c, L / 2 + Math.max(2.5, 24 * u), '4 m');
+      s += '<path d="M0 ' + L * .4 + 'h4M' + (W - 4) + ' ' + L * .4 + 'h4" stroke="#fff" stroke-width="' + 2 * u + '"/>';
+      label(2, L * .4, '4 m'); label(W - 2, L * .4, '4 m');
+    }
+    if (z === 'frispark'){ var fx = W * .45, fy = L * .36; ring(fx, fy, D); label(fx, fy + Math.max(D * .72, 22 * u), dl); ball(fx, fy); }
+    if (z === 'side'){
+      var sx = f === 3 ? W - .7 : W, sy = L * .3;
+      if (f === 3){ dash(1, 0, 1, L); dash(W - 1, 0, W - 1, L); }
+      ring(sx, sy, 2); ball(sx, sy); label(sx - 2 - 15 * u, sy + 24 * u, '2 m');
+    }
+    if (z === 'maalspark'){
+      if (f === 3){ dash(0, L - 1, W, L - 1); label(W * .84, L - 1.6, '1 m'); }
+      var gx = f === 3 ? c : c + W * .1, gy = L - (f === 3 ? .8 : f === 11 ? 3 : p.bd * .5);
+      if (f === 9) ring(gx, gy, D);
+      ball(gx, gy);
+    }
+    if (z === 'hjorne'){
+      s += '<path d="M' + W + ' 0H' + (W - D) + 'A' + D + ' ' + D + ' 0 0 0 ' + W + ' ' + D + 'Z" fill="var(--rz)" fill-opacity=".3" stroke="var(--rz)" stroke-width="' + 2.2 * u + '"' + da + '/>';
+      ball(W, 0); label(W - D * .4, D + 12 * u, dl);
+    }
+    if (z === 'straffe'){ ring(c, p.sp, D); ball(c, p.sp); label(c, p.sp + Math.max(D * .8, 26 * u), dl); }
+    if (z === 'offside'){ dash(0, L * .2, W, L * .2); man(W * .74, L * .2, '#c8202f'); man(W * .5, L * .02, '#c8202f'); man(W * .24, L * .1, '#1d4ed8'); }
+    if (z === 'bytter'){
+      dash(0, L / 2, W, L / 2);
+      var y1 = L / 2 - 24 * u, y2 = L / 2 + 24 * u;
+      s += '<g stroke="#fff" stroke-width="' + 3 * u + '" fill="none" stroke-linecap="round"><path d="M' + 10 * u + ' ' + y1 + 'h' + 40 * u + 'm' + -8 * u + ' ' + -7 * u + 'l' + 8 * u + ' ' + 7 * u + 'l' + -8 * u + ' ' + 7 * u + '"/>' +
+        '<path d="M' + 50 * u + ' ' + y2 + 'h' + -40 * u + 'm' + 8 * u + ' ' + -7 * u + 'l' + -8 * u + ' ' + 7 * u + 'l' + 8 * u + ' ' + 7 * u + '"/></g>';
+    }
+    return '<svg viewBox="' + [-m, -m, W + 2 * m, L + 2 * m].join(' ') + '" role="img" aria-label="Bane for ' + p.n + ', ' + (RULES_PIN_LABELS[z] || '').toLowerCase() + ' er markert">' + s + '</svg>';
+  }
+
+  /** @param {number} f @returns {Array<{t:string, x:string}>} */
+  function rulesCoach(f){
+    var cls = rulesClass(f), youth = cls === '13' || cls === '14' || cls === '15', adult = cls === 'v';
+    if (adult) return [
+      { t: 'Fair play-møtet', x: 'Dommeren tar initiativ før kampen. Avtal hvordan flygende bytter skal gjøres.' },
+      { t: 'Under kampen', x: 'Bare én person gir instruksjoner om gangen, fra det tekniske området.' }
+    ];
+    if (youth) return [
+      { t: 'Fair play-møtet', x: 'Dommeren eller hjemmelagets trener tar initiativ. Avtal at lagene hilser før og etter kampen, og gå gjennom flygende bytter. Avslutt med håndhilsen.' },
+      { t: 'Gult kort', x: 'Laglederen tar tiden på egne utvisninger. Får målvakten gult kort, må en annen spiller stå i mål med egen draktfarge, og målvakten kommer først inn igjen ved stans i spillet.' },
+      { t: 'Under kampen', x: 'Bare én person gir instruksjoner om gangen, fra det tekniske området.' },
+      { t: 'Foreldrene', x: 'Foreldre og publikum står på motsatt side av lagene.' },
+      { t: 'Spilletid', x: 'Spre både spilletid og oppmerksomhet.' }
+    ];
+    return [
+      { t: 'Fair play-møtet', x: 'Hjemmelagets trener tar initiativ. Ta opp at lagene hilser før og takker etter kampen, utstyr, bytter ved midtstreken, ' + (f === 5 || f === 7 ? 'pressfri sone, ' : '') + (f < 9 ? 'ekstra spiller, ' : '') + 'skader' + (f > 3 ? ', og at ingen pakker inn motstanderens målvakt ved dødball' : '') + '. Avslutt med håndhilsen.' },
+      { t: 'Under kampen', x: 'Bare én person gir instruksjoner om gangen, fra det tekniske området, som slutter 1 m fra sidelinjen. Lagledelsen går bare inn på banen når dommeren tillater det.' },
+      { t: 'Foreldrene', x: 'Står på motsatt side av benkene.' },
+      { t: 'Spilletid', x: 'Alle skal ha mye spilletid.' }
+    ];
+  }
+  /** @param {number} f @returns {Array<{t:string, x:string}>} */
+  function rulesBackground(f){
+    var cls = rulesClass(f), n = RULES_PITCH[f].n;
+    /** @type {Object<string, string>} */
+    var why = {
+      '3': 'For de fleste 6–7-åringer handler det om «meg og ballen», og pasningsspillet er begrenset. Med tre på hvert lag er ballen aldri langt unna, så alle er med og opplever mestring oftere.',
+      '5': 'Nå spiller laget med keeper og kan begynne med roller som keeper, back, midtbane og spiss eller kant. Målet er å få til pasningsspill. Alle bør få prøve ulike roller.'
+    };
+    /** @type {Object<string, string>} */
+    var next = {
+      '3': '5 mot 5 fra 8–9-årsklassen: større bane, keeper, innkast, hjørnespark og straffespark.',
+      '5': '7 mot 7 fra 10–11-årsklassen: bane 30 × 50 m, vanlig ball str. 4, mål 5 × 2 m, straffespark fra 8 m og 2 × 30 min.',
+      '7': '9 mot 9 fra 12-årsklassen: større bane, offside og 9,15 m avstand.',
+      '9': '13-årsklassen spiller også 9 mot 9, på litt større bane. Da gir gult kort fem minutter ute.',
+      '9:13': '11 mot 11 fra 14-årsklassen: stor bane, store mål og straffespark fra 11 m.'
+    };
+    /** @type {Object<string, string>} */
+    var also = { '5': ' 8–9-årsklassen kan også spille 3 mot 3.', '7': ' 10–11-årsklassen kan også spille 5 mot 5.', '9': ' 12-årsklassen kan også spille 5 mot 5 og 7 mot 7.', '9:13': '', '11': '' };
+    var key = f + ':' + cls, extra = key in also ? also[key] : (also[f] || ''), nx = next[key] || next[f];
+    var out = [];
+    if (why[f]) out.push({ t: 'Hvorfor ' + n + '?', x: why[f] });
+    out.push({ t: 'Årsklasse', x: cls === 'v' ? 'Dette er hovedreglene i breddefotballen. Kretsen kan ha egne bestemmelser for sine serier.' : 'NFF deler inn etter året barnet fyller år. Dette gjelder ' + rulesInfo(f).age + '.' + extra });
+    if (nx) out.push({ t: 'Neste steg', x: nx });
+    out.push({ t: 'Kilder', x: f < 9 || cls === '12'
+      ? 'NFF, «Spilleregler og retningslinjer – barnefotball (6–12 år)», oppdatert 23.06.2023. Reglene er forkortet av Trenerappen.' + (f < 9 ? ' Om spillformen: NFFs brosjyrer, gyldige fra 1.1.2021.' : '')
+      : 'NFF, ' + (cls === 'v' ? '' : '«Bestemmelser for aldersklasser 13–17 år», oppdatert 19.05.2022, og ') + '«Spilleregler for breddefotball», oppdatert 24.06.2026. Reglene er forkortet av Trenerappen.' });
+    return out;
+  }
+
+  /** @param {Array<number>} ns @returns {string} */
+  function ruleRef(ns){ return ns.length ? 'Regel ' + ns.join(' og ') : ''; }
+  /** @param {string} text @param {string} q @returns {string} */
+  function rulesMark(text, q){
+    if (!q) return escapeHtml(text);
+    var low = text.toLowerCase(), out = '', at = 0, i = low.indexOf(q);
+    while (i >= 0){
+      out += escapeHtml(text.slice(at, i)) + '<mark>' + escapeHtml(text.slice(i, i + q.length)) + '</mark>';
+      at = i + q.length;
+      i = low.indexOf(q, at);
+    }
+    return out + escapeHtml(text.slice(at));
+  }
+  /** @param {string} t @param {string} x @param {string} [ref] @param {string} [q] @returns {string} */
+  function rulesItem(t, x, ref, q){
+    return '<div class="manual-item rules-item"><p class="manual-item-t">' + rulesMark(t, q || '') + '</p><p class="rules-text">' + rulesMark(x, q || '') + '</p>' + (ref ? '<p class="rules-ref">' + ref + '</p>' : '') + '</div>';
+  }
+  /** @param {string} id @param {string} t @param {string} sub @param {string} body @returns {string} */
+  function rulesFold(id, t, sub, body){
+    var open = !!rulesOpen[id];
+    return '<div class="settings-group-card fold manual-fold" data-open="' + open + '"><button type="button" class="fold-h" data-rules-fold="' + id + '" aria-expanded="' + open + '">' +
+      '<span class="fold-text"><span class="fold-t">' + escapeHtml(t) + '</span><span class="fold-s">' + escapeHtml(sub) + '</span></span><span class="chev" aria-hidden="true"></span></button>' +
+      // `inert` når den er lukket: innholdet ligger i siden, men skal verken få fokus eller leses opp.
+      '<div class="fold-b"' + (open ? '' : ' inert') + '><div class="fold-in">' + body + '</div></div></div>';
+  }
+  /** @param {number} f @returns {string} */
+  function rulesLinkRow(f){
+    var l = RULES_LINKS[rulesInfo(f).link];
+    return '<a class="settings-group-card rules-link" href="' + l[1] + '" target="_blank" rel="noopener"><span><b>' + l[0] + '</b><span>Hele regelverket på fotball.no. Krever nett.</span></span><span aria-hidden="true">↗</span></a>';
+  }
+  /** @param {number} f @returns {Array<{id:string, g:string, t:string, x:Object<string, string>, n:Array<number>}>} */
+  function rulesFor(f){ return RULES.filter(function(r){ return !!ruleText(r, f); }); }
+
+  /** @param {number} f @returns {string} */
+  function rulesPitchTab(f){
+    var pins = rulesPins(f), p = RULES_PITCH[f], m = .09 * p.W, w = p.W + 2 * m, h = p.L + 2 * m;
+    if (!pins.some(function(q){ return q.id === rulesUi.pin; })) rulesUi.pin = 'avspark';
+    var r = RULES.filter(function(x){ return x.id === rulesUi.pin; })[0];
+    return '<div class="rules-pitch-wrap"><div class="rules-pitch" style="aspect-ratio:' + w + '/' + h + '">' + rulesPitchSvg(f, rulesUi.pin) +
+      pins.map(function(q){
+        return '<button type="button" class="rules-pin" data-rules-pin="' + q.id + '" aria-pressed="' + (q.id === rulesUi.pin) + '" style="left:' + ((q.x * p.W + m) / w * 100) + '%;top:' + ((q.y * p.L + m) / h * 100) + '%">' + q.t + '</button>';
+      }).join('') + '</div></div>' +
+      '<div class="rules-card"><div class="rules-card-head"><h3>' + escapeHtml(ruleTitle(r, f)) + '</h3>' +
+        '<button type="button" class="rules-step" data-rules-step="-1" aria-label="Forrige regel">‹</button><button type="button" class="rules-step" data-rules-step="1" aria-label="Neste regel">›</button></div>' +
+        (r.id === 'laast' ? '<ul class="rules-legend"><li><i></i>Låst mot vantet</li><li><i class="o"></i>Dropp på midten</li></ul>' : '') +
+        (r.id === 'offside' ? '<ul class="rules-legend"><li><i class="o blue"></i>Angriper i offside</li><li><i class="o red"></i>Motspillere</li></ul>' : '') +
+        '<p class="rules-text">' + escapeHtml(ruleText(r, f)) + '</p><p class="rules-ref">' + ruleRef(r.n) + '</p></div>';
+  }
+  /** @param {number} f @returns {string} */
+  function rulesSearchHtml(f){
+    var q = rulesUi.q.trim().toLowerCase();
+    /** @type {Array<string>} */
+    var hits = [];
+    /** @param {string} t @param {string} x @param {string} [ref] */
+    function test(t, x, ref){ if ((t + ' ' + x).toLowerCase().indexOf(q) >= 0) hits.push(rulesItem(t, x, ref, q)); }
+    rulesFor(f).forEach(function(r){ test(ruleTitle(r, f), ruleText(r, f), ruleRef(r.n)); });
+    rulesCoach(f).forEach(function(c){ test(c.t, c.x); });
+    RULES_CHECK.forEach(function(c){ if (f >= c.min && f <= c.max) test('Sjekkliste før kamp', c.t, ruleRef([c.n])); });
+    rulesBackground(f).forEach(function(c){ test(c.t, c.x); });
+    return hits.length ? '<div class="settings-group-card">' + hits.join('') + '</div>' : '<p class="rules-none">Ingen treff i ' + RULES_PITCH[f].n + ' for «' + escapeHtml(rulesUi.q.trim()) + '».</p>';
+  }
+  /** @param {number} f @returns {string} */
+  function rulesAllHtml(f){
+    if (rulesUi.q.trim().length > 1) return rulesSearchHtml(f);
+    var info = rulesInfo(f), rs = rulesFor(f), others = rulesVisibleFormats().filter(function(x){ return x !== f; });
+    var html = '<div class="rules-facts">' + info.facts.map(function(x){ return '<div><b>' + x[0] + '</b><span>' + x[1] + '</span></div>'; }).join('') + '</div>' +
+      '<p class="rules-none"><b>Finnes ikke i ' + RULES_PITCH[f].n + ':</b> ' + info.no + '.</p><div class="manual-sections">';
+    html += RULES_GROUPS.map(function(g){
+      var list = rs.filter(function(r){ return r.g === g[0]; });
+      return rulesFold(g[0], g[1], list.map(function(r){ return ruleTitle(r, f); }).join(', '), list.map(function(r){ return rulesItem(ruleTitle(r, f), ruleText(r, f), ruleRef(r.n)); }).join(''));
+    }).join('');
+    if (others.length){
+      var o = others.indexOf(rulesUi.cmp) >= 0 ? rulesUi.cmp : others[0], a = RULES_FORMATS.indexOf(f) + 1, b = RULES_FORMATS.indexOf(o) + 1;
+      html += rulesFold('cmp', 'Sammenlign formater', 'Se hva som endrer seg',
+        '<div class="segmented dark rules-cmp-seg" role="group" aria-label="Sammenlign med">' + others.map(function(x){ return '<button type="button" class="segmented-btn' + (x === o ? ' active' : '') + '" data-rules-cmp="' + x + '" aria-pressed="' + (x === o) + '">' + x + 'v' + x + '</button>'; }).join('') + '</div>' +
+        '<table class="rules-table"><tr><th scope="col">Regel</th><th scope="col">' + f + 'v' + f + '</th><th scope="col">' + o + 'v' + o + '</th></tr>' +
+        RULES_COMPARE.map(function(row){ return '<tr' + (row[a] !== row[b] ? ' class="diff"' : '') + '><th scope="row">' + row[0] + '</th><td>' + row[a] + '</td><td>' + row[b] + '</td></tr>'; }).join('') + '</table>');
+    }
+    html += rulesFold('bak', 'Om spillformen', 'Årsklasse, neste steg og kilder', rulesBackground(f).map(function(c){ return rulesItem(c.t, c.x); }).join(''));
+    return html + rulesLinkRow(f) + '</div>';
+  }
+  /** @param {number} f @returns {string} */
+  function rulesCoachHtml(f){
+    var list = RULES_CHECK.filter(function(c){ return f >= c.min && f <= c.max; });
+    var done = list.filter(function(c){ return rulesChecked[c.t]; }).length;
+    return '<p class="settings-group-title rules-sec">Sjekkliste før kamp</p><div class="settings-group-card">' + list.map(function(c){
+        return '<label class="rules-check"><input type="checkbox" data-rules-check="' + escapeHtml(c.t) + '"' + (rulesChecked[c.t] ? ' checked' : '') + '><span>' + escapeHtml(c.t) + '</span></label>';
+      }).join('') + '</div>' +
+      '<button type="button" class="adv-hint-btn rules-reset" data-rules-reset' + (done ? '' : ' hidden') + '>Fjern alle kryss</button>' +
+      '<p class="settings-group-title rules-sec">Trenerens ansvar</p><div class="settings-group-card">' + rulesCoach(f).map(function(c){ return rulesItem(c.t, c.x); }).join('') + '</div>' +
+      '<div class="rules-coach-link">' + rulesLinkRow(f) + '</div>';
+  }
+
+  // Full opptegning ved bytte av format, fane eller klasse; resten oppdaterer bare sin egen del.
+  function renderRules(){
+    var formats = rulesVisibleFormats(), f = rulesUi.f, own = rulesOwnFormat();
+    if (formats.indexOf(f) < 0){ f = own; rulesUi.f = f; }
+    var seg = qs('rulesFormatSeg');
+    seg.hidden = formats.length < 2;
+    seg.innerHTML = formats.map(function(x){ return '<button type="button" class="segmented-btn' + (x === f ? ' active' : '') + '" data-rules-format="' + x + '" aria-pressed="' + (x === f) + '">' + x + 'v' + x + '</button>'; }).join('');
+    qs('rulesTitle').textContent = formats.length < 2 ? 'Regler ' + RULES_PITCH[f].n : 'Regler';
+    var cls = RULES_CLASSES[f], cur = rulesClass(f);
+    qs('rulesAge').innerHTML = cls
+      ? '<span class="rules-classes" role="group" aria-label="Årsklasse">' + cls.map(function(c){ return '<button type="button" data-rules-class="' + c[0] + '" aria-pressed="' + (c[0] === cur) + '">' + c[1] + '</button>'; }).join('') + '</span>'
+      : '<span>' + rulesInfo(f).age + (f === own && formats.length > 1 ? ' · formatet deres' : '') + '</span>';
+    Array.prototype.forEach.call(qs('rulesTabs').children, function(/** @type {HTMLElement} */ b){ b.setAttribute('aria-pressed', String(b.dataset.rulesTab === rulesUi.tab)); });
+    var body = qs('rulesBody');
+    body.dataset.tab = rulesUi.tab;
+    if (rulesUi.tab === 'bane') body.innerHTML = rulesPitchTab(f);
+    else if (rulesUi.tab === 'alle'){
+      body.innerHTML = '<input type="search" id="rulesSearch" class="text-input rules-search" placeholder="Søk, for eksempel «innkast»" aria-label="Søk i reglene" autocomplete="off"><div id="rulesAll">' + rulesAllHtml(f) + '</div>';
+      /** @type {HTMLInputElement} */ (qs('rulesSearch')).value = rulesUi.q;
+    } else body.innerHTML = rulesCoachHtml(f);
+  }
+  function openRules(){
+    rulesUi.f = rulesOwnFormat();
+    rulesUi.tab = 'bane';
+    rulesUi.q = '';
+    renderRules();
+    qs('rulesBody').scrollTop = 0;
+    els.rulesScreen.classList.add('open');
+  }
+  function closeRules(){
+    var a = document.activeElement;
+    if (a && els.rulesScreen.contains(a)) /** @type {HTMLElement} */ (a).blur(); // lukker tastaturet etter søk
+    els.rulesScreen.classList.remove('open');
+  }
+  // Innstillinger → Regler. Lagres med en gang, som lydvalgene.
+  function updateRulesSettingsUI(){
+    var p = rulesPrefs();
+    Array.prototype.forEach.call(qs('settingsRulesScopeSeg').children, function(/** @type {HTMLElement} */ b){
+      b.classList.toggle('active', b.dataset.rulesScope === p.scope);
+      b.setAttribute('aria-pressed', String(b.dataset.rulesScope === p.scope));
+    });
+    qs('settingsRulesScopeNote').textContent = p.scope === 'own'
+      ? 'Viser bare regelsettet for kampformatet dere spiller, nå ' + RULES_PITCH[rulesOwnFormat()].n + '.'
+      : 'Åpner på kampformatet dere spiller, og du kan bla i de andre.';
+    qs('settingsRules11Row').hidden = p.scope === 'own';
+    /** @type {HTMLInputElement} */ (qs('settingsRules11Toggle')).checked = p.show11;
+  }
+  function initRules(){
+    els.rulesScreen = qs('rulesScreen');
+    qs('rulesTile').addEventListener('click', openRules);
+    qs('rulesCloseBtn').addEventListener('click', closeRules);
+    qs('settingsRulesScopeSeg').addEventListener('click', function(e){
+      var b = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('[data-rules-scope]'));
+      if (!b) return;
+      var scope = b.dataset.rulesScope === 'own' ? 'own' : 'all';
+      saveRulesPrefs(function(p){ p.scope = /** @type {'own'|'all'} */ (scope); });
+      updateRulesSettingsUI();
+    });
+    qs('settingsRules11Toggle').addEventListener('change', function(e){
+      var on = /** @type {HTMLInputElement} */ (e.target).checked;
+      saveRulesPrefs(function(p){ p.show11 = on; });
+    });
+    els.rulesScreen.addEventListener('click', function(e){
+      var t = /** @type {HTMLElement|null} */ (/** @type {HTMLElement} */ (e.target).closest('button'));
+      if (!t) return;
+      var d = t.dataset, f = rulesUi.f;
+      if (d.rulesFormat){ rulesUi.f = parseInt(d.rulesFormat, 10); renderRules(); refocusRules('[data-rules-format="' + d.rulesFormat + '"]'); }
+      else if (d.rulesClass){ saveRulesPrefs(function(p){ p.cls[f] = /** @type {string} */ (d.rulesClass); }); renderRules(); refocusRules('[data-rules-class="' + d.rulesClass + '"]'); }
+      else if (d.rulesTab){ rulesUi.tab = d.rulesTab; rulesUi.q = ''; renderRules(); qs('rulesBody').scrollTop = 0; }
+      else if (d.rulesPin){ rulesUi.pin = d.rulesPin; renderRules(); refocusRules('[data-rules-pin="' + d.rulesPin + '"]'); }
+      else if (d.rulesStep){
+        var ids = rulesPins(f).map(function(q){ return q.id; });
+        rulesUi.pin = ids[(ids.indexOf(rulesUi.pin) + parseInt(d.rulesStep, 10) + ids.length) % ids.length];
+        renderRules();
+        refocusRules('[data-rules-step="' + d.rulesStep + '"]');
+      }
+      else if (d.rulesCmp){ rulesUi.cmp = parseInt(d.rulesCmp, 10); qs('rulesAll').innerHTML = rulesAllHtml(f); }
+      else if (d.rulesReset !== undefined){ rulesChecked = {}; renderRules(); }
+      else if (d.rulesFold){
+        rulesOpen[d.rulesFold] = !rulesOpen[d.rulesFold];
+        var fold = /** @type {HTMLElement} */ (t.closest('.fold')), open = !!rulesOpen[d.rulesFold];
+        fold.dataset.open = String(open);
+        t.setAttribute('aria-expanded', String(open));
+        /** @type {HTMLElement} */ (fold.querySelector('.fold-b')).toggleAttribute('inert', !open);
+      }
+    });
+    els.rulesScreen.addEventListener('input', function(e){
+      var t = /** @type {HTMLInputElement} */ (e.target);
+      if (t.id !== 'rulesSearch') return;
+      rulesUi.q = t.value;
+      qs('rulesAll').innerHTML = rulesAllHtml(rulesUi.f);
+    });
+    els.rulesScreen.addEventListener('change', function(e){
+      var t = /** @type {HTMLInputElement} */ (e.target), key = t.dataset.rulesCheck;
+      if (!key) return;
+      rulesChecked[key] = t.checked;
+      var any = Object.keys(rulesChecked).some(function(k){ return rulesChecked[k]; });
+      /** @type {HTMLElement} */ (els.rulesScreen.querySelector('[data-rules-reset]')).hidden = !any;
+    });
+  }
+  // Knappen som ble trykket, tegnes på nytt. Uten dette mister tastatur og skjermleser plassen sin.
+  /** @param {string} sel */
+  function refocusRules(sel){
+    var el = /** @type {HTMLElement|null} */ (els.rulesScreen.querySelector(sel));
+    if (el) el.focus({ preventScroll: true });
   }
 
   /* ---------------- Hjemskjerm: rett inn i kampen ---------------- */
@@ -9087,7 +9641,7 @@
     els.launcherJoinError = qs('launcherJoinError');
     els.launcherJoinEnterBtn = qs('launcherJoinEnterBtn');
     els.coinTile = qs('coinTile');
-    els.coinTileArt = qs('coinTileArt');
+    els.launcherTeam = qs('launcherTeam');
     els.settingsTile = qs('settingsTile');
     els.accountBtn = qs('accountBtn');
     els.accountLoginModal = qs('accountLoginModal');
@@ -9852,7 +10406,7 @@
         var target = longestTenuredOtherParticipant();
         els.closeSessionConfirmText.textContent = target
           ? 'Økten overføres til enheten som ' + formatJoinedAgo(target.joinedAt) + ', og denne enheten forlater økten.'
-          : 'Kampen forblir som den er - du kan fortsette senere fra "Trenerappen" på hjemskjermen.';
+          : 'Kampen forblir som den er - du kan fortsette senere fra «Spill kamp» på hjemskjermen.';
       } else {
         els.closeSessionConfirmText.textContent = 'Du forlater økten. Kampen fortsetter som normal for de andre - bli med igjen senere med koden ' + sessionCode + '.';
       }
@@ -10004,6 +10558,7 @@
     function showLauncherChoicePanel(){
       els.launcherChoicePanelChoice.hidden = false;
       els.launcherChoicePanelJoin.hidden = true;
+      els.launcherChoiceOverlay.classList.remove('joining');
       newSessionConfirm.disarm();
       var hasSession = state.players.length > 0;
       els.continueSessionChoiceBtn.hidden = !hasSession;
@@ -10014,6 +10569,7 @@
     function showLauncherJoinPanel(){
       els.launcherChoicePanelChoice.hidden = true;
       els.launcherChoicePanelJoin.hidden = false;
+      els.launcherChoiceOverlay.classList.add('joining');
       els.launcherJoinInput.value = '';
       els.launcherJoinError.hidden = true;
       clearFieldInvalid(els.launcherJoinInputWrap);
@@ -10086,11 +10642,8 @@
     els.launcherTile.addEventListener('click', function(){
       openLauncherChoice();
     });
-    // The popup is nested inside .launcher-tile (so it can inherit the
-    // tile's exact bounds/rounded corners for free) - without this, any
-    // click inside it would bubble up and re-trigger the tile's own
-    // click handler above.
-    els.launcherChoiceOverlay.addEventListener('click', function(e){ e.stopPropagation(); });
+    // Trykk utenfor kortet lukker det, som Avbryt.
+    els.launcherChoiceOverlay.addEventListener('click', function(e){ if (e.target === els.launcherChoiceOverlay) closeLauncherChoice(); });
     els.continueSessionChoiceBtn.addEventListener('click', enterAppFromLauncher);
     // "Ny økt" discards the current team/match when there is one, so it
     // needs the same press-again-to-confirm pattern as "Avslutt og
@@ -10122,10 +10675,7 @@
         return;
       }
       if (!newSessionConfirm.press()) return; // just armed - wait for the second press
-      // Close the glass popup itself before the save-prompt opens - it's a
-      // z-index:5 overlay nested in .launcher-tile, well below a .modal's
-      // z-index:100, but left "open" it still visually doubles up behind
-      // the prompt and (worse) can eat its taps.
+      // Lukk valgkortet før spørsmålet om lagring kommer opp, ellers ligger det i veien for det.
       closeLauncherChoice();
       askSaveToHistory(function(saveToHistory){
         archiveInProgressMatch(saveToHistory);
@@ -10155,6 +10705,7 @@
     initAccountAndSettings();
     initDesignPicker();
     initManual();
+    initRules();
 
     updateFrameFit();
     applyRealViewportHeight();
