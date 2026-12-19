@@ -1844,6 +1844,298 @@ test('HJ1 hjemskjermen: lagnavnet står øverst når det er valgt, og valget åp
   A.close();
 });
 
+// ---------- DELT ØKT UNDER PRESS (hull funnet 19. desember 2026) ----------
+const net = (d, v) => { d.client.offline = !v; d.w.dispatchEvent(new d.w.Event(v ? 'online' : 'offline')); };
+const lagret = (d) => { const o = {}; for (let i = 0; i < d.w.localStorage.length; i++) { const k = d.w.localStorage.key(i); o[k] = d.w.localStorage.getItem(k); } return o; };
+const bytt = (d, ut, inn) => { d.t.performSwap(ut, inn); d.t.saveState(); };
+const melding = (d) => d.els().autoPauseNotice.textContent;
+
+test('D1 uten nett: bytter og angre overlever at appen startes på nytt', async () => {
+  const { be, A, B } = sharedPair();
+  await sleep(40);
+  net(A, false);
+  bytt(A, 'p1', 'p4'); bytt(A, 'p2', 'p5'); bytt(A, 'p3', 'p1');
+  A.t.undoLastAction();
+  const for_ = A.t.state.swapCount, st = lagret(A);
+  A.close();
+  const A2 = loadApp(be, { storage: st });
+  await sleep(120);
+  assert.strictEqual(A2.t.state.swapCount, for_);
+  assert.strictEqual(row(be).data.swapCount, for_, 'nådde serveren');
+  assert.strictEqual(B.t.state.swapCount, for_, 'nådde medtreneren');
+  A2.close(); B.close();
+});
+test('D2 bytte mens økten opprettes: medtreneren får det', async () => {
+  const be = makeBackend();
+  const A = loadApp(be, { storage: { [KEYS.state]: team() }, client: { latency: 60 } });
+  await sleep(10);
+  A.t.createNewSession(() => {});
+  bytt(A, 'p1', 'p4');
+  await sleep(250);
+  const B = loadApp(be, {});
+  await sleep(10);
+  B.t.joinSession(A.t.sessionCode, () => {}, () => {}, () => {});
+  await sleep(250);
+  assert.strictEqual(A.t.state.swapCount, 1);
+  assert.strictEqual(B.t.state.swapCount, 1);
+  A.close(); B.close();
+});
+test('D3 deling på og rett av igjen: økten blir ikke delt, og raden tømmes', async () => {
+  const be = makeBackend();
+  const A = loadApp(be, { storage: { [KEYS.state]: team() }, client: { latency: 40 } });
+  await sleep(20);
+  const tg = A.els().shareSessionToggle;
+  tg.checked = true; tg.dispatchEvent(new A.w.Event('change'));
+  await sleep(5);
+  tg.checked = false; tg.dispatchEvent(new A.w.Event('change'));
+  await sleep(250);
+  assert.strictEqual(A.t.sessionCode, null);
+  Object.values(be.tables.sessions).forEach(r => assert.ok(r.data.deleted && !r.data.players, 'ingen navn igjen på serveren'));
+  A.close();
+});
+test('D4 begge trykker «Tilbakestill til kampslutt»: tiden trekkes fra én gang', async () => {
+  const { A, B } = sharedPair({ matchDurationMs: 10 * MIN, globalRunning: true });
+  await sleep(40);
+  [A, B].forEach(d => d.adv(15 * MIN));
+  net(B, false);
+  A.t.forgottenReset(); await sleep(30); B.t.forgottenReset();
+  net(B, true); await sleep(150);
+  [A, B].forEach(d => assert.ok(Math.abs(d.t.matchClockElapsed(d.t.nowTs()) - 10 * MIN) < 1000, 'klokka viser ' + d.t.matchClockElapsed(d.t.nowTs())));
+  A.close(); B.close();
+});
+test('D5 begge tar Kampslutt samtidig: én kamp og én rad i Historikk', async () => {
+  const { be, A, B } = sharedPair({ sessionUid: 'u1', globalRunning: true });
+  await sleep(40);
+  [A, B].forEach(d => d.adv(5 * MIN));
+  net(B, false);
+  [A, B].forEach(d => { d.t.openEndSheet(); d.els().endSaveToggle.checked = true; d.els().endPeriodBtn.click(); });
+  await sleep(60);
+  net(B, true); await sleep(200);
+  assert.strictEqual(Object.keys(be.tables.match_history).length, 1);
+  assert.strictEqual(A.t.state.matchHistory.length, 1);
+  assert.strictEqual(B.t.state.matchHistory.length, 1);
+  // To kamper i samme økt skal fortsatt gi to rader.
+  A.adv(5 * MIN); B.adv(5 * MIN);
+  A.t.openEndSheet(); A.els().endSaveToggle.checked = true; A.els().endPeriodBtn.click();
+  await sleep(100);
+  assert.strictEqual(Object.keys(be.tables.match_history).length, 2);
+  A.close(); B.close();
+});
+test('D6 eieren låser til Kun les mens medtreneren har et vindu åpent: ingenting skrives, og hen får vite det', async () => {
+  const { be, A, B } = sharedPair();
+  await sleep(40);
+  B.els().opponentNameInput.value = 'Feil'; B.els().opponentModal.classList.add('open');
+  A.t.recordOp({ t: 'set', fields: { shareEditable: false } }); A.t.saveState();
+  await sleep(60);
+  B.els().opponentSaveBtn.click(); B.t.performSwap('p1', 'p4'); B.t.saveState();
+  await sleep(60);
+  assert.notStrictEqual(row(be).data.opponentName, 'Feil');
+  assert.strictEqual(row(be).data.swapCount, 0);
+  assert.ok(/Kun les/.test(melding(B)), melding(B));
+  A.close(); B.close();
+});
+test('D7 eieren forlater samtidig som medtreneren bytter: medtreneren blir eier, og byttet står', async () => {
+  const { be, A, B } = sharedPair();
+  await sleep(40);
+  A.client.realtimeDown = true;
+  bytt(B, 'p1', 'p4');
+  A.els().closeSessionConfirmBtn.click();
+  await sleep(250);
+  assert.strictEqual(row(be).data.sessionOwnerDeviceId, 'devB');
+  assert.deepStrictEqual(row(be).data.participants.map(p => p.deviceId), ['devB'], 'den som gikk er ute av deltakerlista');
+  assert.strictEqual(row(be).data.swapCount, 1);
+  assert.ok(B.t.isMaster());
+  A.close(); B.close();
+});
+test('D8 emoji i navn: databasen får aldri et halvt tegn', async () => {
+  const { be, A, B } = sharedPair();
+  await sleep(40);
+  A.els().opponentNameInput.value = '🦁 Lag \ud83e'; A.els().opponentAbbrInput.value = '';
+  A.els().opponentSaveBtn.click();
+  await sleep(60);
+  assert.ok(/^🦁 Lag/.test(row(be).data.opponentName), 'kom fram: ' + row(be).data.opponentName);
+  assert.strictEqual(A.t.pendingOpsLen, 0);
+  A.close(); B.close();
+});
+test('D9 svar fra wifi-portal (tomt svar, 404) kobler ikke fra økten', async () => {
+  if (process.argv.includes('--uten-funksjoner')) return;
+  const { A, B } = sharedPair();
+  await sleep(40);
+  const ekte = A.client.sb.rpc;
+  for (const svar of [{ data: null, error: null, status: 204 }, { data: null, error: { message: '<html>' }, status: 404 }]) {
+    A.client.sb.rpc = () => Promise.resolve(svar);
+    A.w.dispatchEvent(new A.w.Event('online'));
+    await sleep(40);
+    assert.strictEqual(A.t.sessionCode, '123');
+  }
+  A.client.sb.rpc = ekte;
+  let tabell = 0; const from = A.client.sb.from;
+  A.client.sb.from = (t) => { if (t === 'sessions') tabell++; return from(t); };
+  bytt(A, 'p1', 'p4'); await sleep(60);
+  assert.strictEqual(tabell, 0, 'bruker fortsatt databasefunksjonene');
+  assert.strictEqual(B.t.state.swapCount, 1);
+  A.close(); B.close();
+});
+test('D10 begge setter inn samme innbytter: telefonene ender likt, og treneren får beskjed', async () => {
+  const { A, B } = sharedPair();
+  await sleep(40);
+  net(A, false); net(B, false);
+  bytt(A, 'p1', 'p4'); bytt(B, 'p2', 'p4');
+  net(A, true); await sleep(60); net(B, true); await sleep(120);
+  assert.deepStrictEqual([...A.t.state.onField], [...B.t.state.onField]);
+  assert.ok(/byttet samtidig/.test(melding(B)), melding(B));
+  A.close(); B.close();
+});
+test('D11 bytte uten nett som spilles av etter et senere bytte: ingen minutter telles to ganger', async () => {
+  const { A, B } = sharedPair({ globalRunning: true });
+  await sleep(40);
+  net(B, false);
+  [A, B].forEach(d => d.adv(MIN)); bytt(B, 'p1', 'p4');
+  [A, B].forEach(d => d.adv(MIN)); bytt(B, 'p4', 'p1');
+  [A, B].forEach(d => d.adv(3 * MIN)); bytt(A, 'p1', 'p4');
+  [A, B].forEach(d => d.adv(MIN));
+  net(B, true); await sleep(200);
+  [A, B].forEach(d => {
+    const now = d.t.nowTs(), klokke = d.t.matchClockElapsed(now), s = d.t.state;
+    s.players.forEach(p => {
+      const benk = ((s.cumulative[p.id] || {}).benchMs || 0) + (s.onBench.includes(p.id) ? d.t.benchElapsed(p.id, now) : 0);
+      assert.ok(Math.abs(d.t.cumulativeFieldMs(p.id, now) + benk - klokke) < 1000, p.id + ': bane ' + d.t.cumulativeFieldMs(p.id, now) + ' + benk ' + benk + ', klokke ' + klokke);
+    });
+  });
+  A.close(); B.close();
+});
+test('D12 slett økten for alle: to trykk, navnene er borte fra serveren, medtrener og foreldre får beskjed, kampen blir liggende', async () => {
+  const { be, A, B } = sharedPair({ opponentName: 'Motstander' });
+  row(be).view_code = 'VIEW123';
+  const S = process.argv.includes('--uten-funksjoner') ? null : loadApp(be, { prepare: () => {} });
+  await sleep(40);
+  if (S) { S.t.startSpectator('VIEW123'); await sleep(60); assert.strictEqual(S.t.state.players.length, 5); }
+  B.els().closeSessionBtn.click();
+  assert.strictEqual(B.els().deleteSessionBtn.hidden, true, 'bare eieren kan slette');
+  B.els().closeSessionCancelBtn.click();
+  A.els().closeSessionBtn.click();
+  assert.strictEqual(A.els().deleteSessionBtn.hidden, false);
+  A.click('deleteSessionBtn'); await sleep(30);
+  assert.ok(!row(be).data.deleted, 'ett trykk er ikke nok');
+  A.click('deleteSessionBtn'); await sleep(150);
+  assert.ok(!/Ola|Motstander/.test(JSON.stringify(row(be).data)), 'ingen navn igjen');
+  assert.strictEqual(A.t.sessionCode, null); assert.strictEqual(B.t.sessionCode, null);
+  assert.strictEqual(A.t.state.players.length, 5); assert.strictEqual(B.t.state.players.length, 5);
+  assert.ok(/slettet av eieren/.test(melding(B)), melding(B));
+  let svar = ''; B.t.joinSession('123', () => { svar = 'inne'; }, () => { svar = 'finnes ikke'; }, () => { svar = 'feil'; });
+  await sleep(40);
+  assert.strictEqual(svar, 'finnes ikke');
+  if (S) { S.w.dispatchEvent(new S.w.Event('online')); S.setHidden(true); S.setHidden(false); await sleep(80); assert.strictEqual(S.t.state.players.length, 0, 'foreldrevisningen er tømt'); S.close(); }
+  A.close(); B.close();
+});
+test('D13 slett økten uten nett: økten beholdes, og treneren får vite at det ikke gikk', async () => {
+  const { be, A, B } = sharedPair();
+  await sleep(40);
+  A.els().closeSessionBtn.click();
+  A.client.offline = true;
+  A.click('deleteSessionBtn'); A.click('deleteSessionBtn'); await sleep(60);
+  assert.strictEqual(A.t.sessionCode, '123');
+  assert.ok(!row(be).data.deleted);
+  assert.ok(/ikke slettet/.test(melding(A)), melding(A));
+  assert.strictEqual(A.els().deleteSessionBtn.disabled, false);
+  A.close(); B.close();
+});
+test('D14 eieren går før noen andre er med: den neste som blir med, tar over', async () => {
+  const be = makeBackend();
+  be.insertSession('123', team({ sessionUid: 'u1', shareEditable: false, sessionOwnerDeviceId: 'devA', participants: [{ deviceId: 'devA', joinedAt: 1 }] }));
+  const A = loadApp(be, { storage: { [KEYS.state]: row(be).data, [KEYS.code]: '123', [KEYS.dev]: 'devA' } });
+  const B = loadApp(be, { storage: { [KEYS.dev]: 'devB' } });
+  await sleep(40);
+  A.els().closeSessionConfirmBtn.click(); await sleep(80);
+  B.t.joinSession('123', () => {}, () => {}, () => {}); await sleep(100);
+  assert.strictEqual(row(be).data.sessionOwnerDeviceId, 'devB');
+  assert.ok(B.t.canEdit() && B.t.isMaster());
+  A.close(); B.close();
+});
+test('D14b eieren forlater uten nett og lukker appen: eierskapet gis videre når nettet er tilbake', async () => {
+  const { be, A, B } = sharedPair();
+  await sleep(40);
+  net(A, false);
+  bytt(A, 'p1', 'p4');
+  A.els().closeSessionConfirmBtn.click();
+  const st = lagret(A); A.close();
+  assert.strictEqual(row(be).data.sessionOwnerDeviceId, 'devA');
+  const A2 = loadApp(be, { storage: st });
+  await sleep(150);
+  assert.strictEqual(A2.t.sessionCode, null, 'er ikke med igjen');
+  assert.strictEqual(row(be).data.sessionOwnerDeviceId, 'devB');
+  assert.strictEqual(row(be).data.swapCount, 1, 'siste bytte kom også fram');
+  assert.ok(B.t.isMaster());
+  assert.strictEqual(A2.w.localStorage.getItem('spillerbytte_leaving_v1'), null, 'ingenting igjen å sende');
+  A2.close(); B.close();
+});
+test('D15 eieren blir med i en annen økt: den første økten får ny eier', async () => {
+  const { be, A, B } = sharedPair({ sessionUid: 'u1' });
+  be.insertSession('777', team({ sessionUid: 'u2', sessionOwnerDeviceId: 'devX', participants: [{ deviceId: 'devX', joinedAt: 1 }] }));
+  await sleep(40);
+  A.t.joinSession('777', () => {}, () => {}, () => {}); await sleep(40);
+  A.click('joinConfirmYesBtn'); await sleep(120);
+  assert.strictEqual(A.t.sessionCode, '777');
+  assert.strictEqual(row(be).data.sessionOwnerDeviceId, 'devB');
+  assert.strictEqual(be.tables.sessions['777'].data.sessionOwnerDeviceId, 'devX');
+  A.close(); B.close();
+});
+test('D16 ødelagt lagring på telefonen: appen starter uansett', async () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
+  const keys = [...new Set(src.match(/spillerbytte_[a-z0-9_]+/g))];
+  const base = team({ sessionOwnerDeviceId: 'devA' });
+  const apne = [];
+  for (const k of keys) for (const junk of ['{bad', 'null', '[null]', '{"a":null}', '[{"t":"swap"},null,{"id":"a","t":"goal"}]']) {
+    const be = makeBackend(); be.insertSession('123', base);
+    const A = loadApp(be, { storage: Object.assign({ [KEYS.state]: base, [KEYS.code]: '123', [KEYS.dev]: 'devA' }, { [k]: junk }) });
+    await sleep(5);
+    A.t.renderAll(); A.t.openSettings(false); A.t.performSwap('p1', 'p4'); A.t.saveState();
+    assert.deepStrictEqual(A.errors, [], k + ' = ' + junk);
+    apne.push(A);
+  }
+  await sleep(60); // oppstarten skal være ferdig før vinduene lukkes
+  apne.forEach(A => { assert.deepStrictEqual(A.errors, []); A.close(); });
+});
+test('D17 apen: tre telefoner trykker tilfeldig, mister nettet og starter på nytt, og ender likt med riktig tid', async () => {
+  for (let seed = 1; seed <= 5; seed++) {
+    let a = seed * 7919;
+    const R = () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    const pick = (l) => l[Math.floor(R() * l.length)];
+    const be = makeBackend();
+    const base = team({ sessionUid: 'u1', sessionOwnerDeviceId: 'd0', participants: ['d0', 'd1', 'd2'].map((id, i) => ({ deviceId: id, joinedAt: i + 1 })) });
+    be.insertSession('123', base);
+    const D = ['d0', 'd1', 'd2'].map(id => loadApp(be, { storage: { [KEYS.state]: base, [KEYS.code]: '123', [KEYS.dev]: id } }));
+    await sleep(20);
+    let now = D[0].clock.t; const logg = [];
+    for (let n = 0; n < 25; n++) {
+      const i = Math.floor(R() * 3), d = D[i], t = d.t;
+      now += Math.floor(R() * 60) * 1000; D.forEach(x => { x.clock.t = now; });
+      const hva = pick(['bytt', 'bytt', 'bytt', 'klokke', 'klokke', 'angre', 'gjenta', 'av', 'på', 'på', 'omstart']);
+      logg.push(i + ':' + hva);
+      if (hva === 'bytt') { t.performSwap(pick(t.state.onField), pick(t.state.onBench)); t.saveState(); t.renderAll(); }
+      else if (hva === 'klokke') t.togglePlayPause();
+      else if (hva === 'angre') t.undoLastAction();
+      else if (hva === 'gjenta') t.redoLastAction();
+      else if (hva === 'av') net(d, false);
+      else if (hva === 'på') net(d, true);
+      else { await sleep(15); const st = lagret(d), av = d.client.offline; d.close(); D[i] = loadApp(be, { storage: st, now, prepare: c => { c.offline = av; } }); await sleep(15); }
+      if (R() < .5) await sleep(R() * 12);
+    }
+    for (let k = 0; k < 4; k++) { D.forEach(d => net(d, true)); await sleep(60); }
+    const hvor = 'frø ' + seed + ': ' + logg.join(' ');
+    D.forEach(d => {
+      const s = d.t.state, srv = row(be).data, klokke = d.t.matchClockElapsed(now);
+      assert.deepStrictEqual(d.errors, [], hvor);
+      assert.deepStrictEqual([s.onField.join(), s.swapCount, s.globalRunning, d.t.pendingOpsLen], [srv.onField.join(), srv.swapCount, srv.globalRunning, 0], hvor);
+      s.players.forEach(p => {
+        const sum = d.t.cumulativeFieldMs(p.id, now) + ((s.cumulative[p.id] || {}).benchMs || 0) + (s.onBench.includes(p.id) ? d.t.benchElapsed(p.id, now) : 0);
+        assert.ok(Math.abs(sum - klokke) < 1500, p.id + ' har ' + sum + ', klokka ' + klokke + '. ' + hvor);
+      });
+    });
+    D.forEach(d => d.close());
+  }
+});
+
 test('V1 versjonen stemmer i app.js og sw.js, og alle filer i APP_SHELL finnes', async () => {
   const fs = require('fs'), path = require('path');
   const ROOT = path.resolve(__dirname, '..');

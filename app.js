@@ -163,7 +163,7 @@
     var server = serverIso ? new Date(serverIso).getTime() : NaN;
     if (!isFinite(server)) return;
     var rtt = receivedAt - sentAt;
-    if (rtt > Math.max(clockBestRtt * 1.5, 400)) return;
+    if (rtt > 4000 || rtt > Math.max(clockBestRtt * 1.5, 400)) return; // over 4 s: telefonen kan ha sovet mens svaret var på vei
     if (rtt < clockBestRtt) clockBestRtt = rtt;
     var next = server + rtt / 2 - receivedAt;
     var delta = next - clockOffsetMs;
@@ -326,13 +326,14 @@
 
   // The version shown on the launcher - bump on every push, together with
   // APP_VERSION and CACHE_NAME in sw.js (that change is what phones detect).
-  var APP_VERSION = '2.6.2';
+  var APP_VERSION = '2.7.0';
 
   // Changelog shown in #versionHistoryModal (tapped from the short "vX.Y"
   // footer on the launcher) - newest first, one entry per version bump.
   // Keep each note short (roughly 10-15 words); it's a footnote, not
   // release notes.
   var VERSION_HISTORY = [
+    { version: '2.7.0', text: 'Delt økt er mer solid. Nytt: den som eier økten kan slette den for alle under «Forlat delt økt», og da forsvinner barnas navn fra serveren med en gang. Forlater eieren økten, tar en annen trener over, så ingen blir sittende fast i Kun les. Rettet: bytter og angre gjort uten nett blir ikke borte om appen lukkes, spilletiden stemmer med kampklokka også etter bytter uten nett, og Kampslutt fra to telefoner samtidig gir bare én rad i Historikk.' },
     { version: '2.6.2', text: 'Ny hjemskjerm: «Spill kamp» er den store flisen i midten, og Innstillinger er tannhjulet øverst til høyre. Nytt: Regler viser reglementet for kampformatet deres på en bane, med søk, sammenligning og sjekkliste før kamp. 9v9 kan velges som kampformat. Utseendene er nå Klassisk, Moderne (het Forfinet) og Stadion.' },
     { version: '2.6.1', text: 'Myntkastet er laget på nytt i 3D: en preget gullmynt under flomlys, med lagfargene i emalje, skygger, sakte film på toppen av kastet, gnister og lyd. Trykk på en farge, så snur mynten seg og viser den siden. Brukes akkurat som før.' },
     { version: '2.6.0', text: 'Ny bruksanvisning nederst på hjemskjermen, med symbolforklaringen. Ny modus under Innstillinger: Enkel viser bare det du trenger for å spille kamp, Avansert viser alle valg som før. Telefoner som har brukt appen før, starter i Avansert. Byttetiden kan nå måle hvor lenge innbytteren har ventet, i stedet for hvor lenge utespilleren har spilt. Velg under Byttetid: «Ventetid» eller «Tid på banen» (trykk på i for råd om hva som passer). Ny økt foreslår byttetiden ut fra kamptid og antall innbyttere, og den kan stilles i halve minutter opp til 3. «Neste bytte» foreslår ikke lenger å sette inn igjen spilleren som nettopp gikk ut.' },
@@ -627,7 +628,7 @@
     },
     closeSession: {
       title: 'Forlat delt økt',
-      text: 'Kobler denne enheten fra den delte økten for godt - kampen selv røres ikke. Om du ikke er økt-eier fortsetter kampen som normalt for de andre. Er du økt-eier og noen andre er med, overføres økten til dem; er du alene, forblir kampen som den er til du fortsetter den igjen fra hjemskjermen.'
+      text: 'Kobler denne enheten fra den delte økten for godt - kampen selv røres ikke. Om du ikke er økt-eier fortsetter kampen som normalt for de andre. Er du økt-eier og noen andre er med, overføres økten til dem; er du alene, blir kampen liggende på telefonen til du fortsetter den fra hjemskjermen. Økt-eieren kan også slette økten for alle.'
     }
   };
   // "Trykk igjen for å bekrefte"-mønsteret, brukt for enhver handling som
@@ -737,6 +738,38 @@
     return 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36);
   }
 
+  // Samme inndata gir samme id på alle telefoner: to trenere som tar Kampslutt på samme kamp
+  // skal gi én rad i Historikk (databasen avviser den andre).
+  /** @param {string} text @returns {string} */
+  function uuidFrom(text){
+    var hex = '';
+    for (var seed = 1; seed <= 4; seed++){
+      var h = 2166136261 ^ (seed * 2654435761);
+      for (var i = 0; i < text.length; i++){ h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); h ^= h >>> 13; }
+      hex += ('0000000' + (h >>> 0).toString(16)).slice(-8);
+    }
+    return hex.slice(0, 8) + '-' + hex.slice(8, 12) + '-8' + hex.slice(13, 16) + '-a' + hex.slice(17, 20) + '-' + hex.slice(20, 32);
+  }
+
+  // Databasen avviser hele økten hvis én tekst har et halvt tegn (en emoji kuttet i to) eller
+  // tegnet \u0000, og da slutter delingen å virke uten at noen får vite det.
+  /** @param {string} text @returns {string} */
+  function cleanText(text){
+    return text.replace(/[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]|\u0000/g, function(m){ return m.length === 2 ? m : ''; });
+  }
+  /** @param {any} value @returns {any} */
+  function cleanDeep(value){
+    if (typeof value === 'string') return cleanText(value);
+    if (value && typeof value === 'object') Object.keys(value).forEach(function(k){
+      var v = value[k];
+      if (typeof v === 'string' || (v && typeof v === 'object')) value[k] = cleanDeep(v);
+    });
+    return value;
+  }
+  // De første tegnene i en tekst, uten å kutte en emoji i to.
+  /** @param {string} text @param {number} n @returns {string} */
+  function firstChars(text, n){ return Array.from(text).slice(0, n).join(''); }
+
   /** @returns {AppState} */
   function defaultState(){
     // Read fresh every time (not cached in a module-level var) so a coach
@@ -819,6 +852,7 @@
       known[p.id] = true;
       return true;
     });
+    cleanDeep(raw.players);
     /** @type {Object<string, boolean>} */
     var placed = {};
     /** @param {any} list @returns {string[]} */
@@ -992,6 +1026,9 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       if (pendingOps.length > 0) localStorage.setItem(PENDING_OPS_KEY, JSON.stringify(pendingOps));
       else localStorage.removeItem(PENDING_OPS_KEY);
+      // Uten dette var alt som ble gjort uten nett før en angring tapt hvis appen ble startet på nytt.
+      if (plainEditPending && sessionCode) localStorage.setItem(PLAIN_EDIT_KEY, sessionCode);
+      else localStorage.removeItem(PLAIN_EDIT_KEY);
     }
     catch(e){ console.warn('Kunne ikke lagre tilstand', e); }
   }
@@ -1004,6 +1041,7 @@
     // below can tell whether ANY device did something recently, not just
     // this one - important in a shared session, where this device being
     // closed for weeks says nothing about whether someone else kept using it.
+    if (!canEdit() && !opRecorded) return; // låst til Kun les mens et vindu sto åpent: ingenting er endret, og ingenting skal skrives
     state.lastActivityAt = nowTs();
     if (!opRecorded && sessionCode) plainEditPending = true;
     opRecorded = false;
@@ -1057,6 +1095,7 @@
   var opRecorded = false;        // set by recordOp, read by saveState: was this save an operation?
   var plainEditPending = false;  // an unconfirmed edit that isn't an operation
   var PENDING_OPS_KEY = 'spillerbytte_pending_ops_v1';
+  var PLAIN_EDIT_KEY = 'spillerbytte_plain_edit_v1';
   var OP_ID_MEMORY = 300; // som eventLog: en lang kamp uten nett må ikke kunne skyve ut id-er og bli spilt av to ganger
   // Siste rev denne enheten vet ligger på serveren (sett i en rad, eller bekreftet
   // skriving). Hver skriving sendes som serverRev + 1, og serveren tar bare imot
@@ -1087,12 +1126,21 @@
 
   /** @param {any} res @returns {boolean} */
   function isRpcMissing(res){
-    return !!(res && res.error && (res.error.code === 'PGRST202' || res.error.code === '42883' || res.status === 404));
+    // Bare databasens egne koder: en 404 fra noe annet (wifi-portal, proxy) betyr ikke at funksjonen mangler.
+    return !!(res && res.error && (res.error.code === 'PGRST202' || res.error.code === '42883'));
   }
   function noteRpcMissing(){
-    if (rpcAvailable === false) return;
+    if (rpcAvailable !== null) return; // har de svart én gang, finnes de: da er dette en forbigående feil
     rpcAvailable = false;
     if (sessionCode) subscribeToSession(sessionCode); // the pings come from a trigger in step 1 too: listen to the table instead
+  }
+
+  // Tabellen er stengt etter steg 2: da finnes funksjonene likevel, og de skal prøves igjen.
+  /** @param {any} res */
+  function noteTableClosed(res){
+    if (rpcAvailable !== false || !res || !res.error || res.error.code !== '42501') return;
+    rpcAvailable = null;
+    if (sessionCode) subscribeToSession(sessionCode);
   }
 
   // {ok:false} = no contact, {ok:true,row:null} = no such session.
@@ -1102,6 +1150,7 @@
     /** @returns {Promise<{ok:boolean, row:any}>} */
     var direct = function(){
       return sb.from('sessions').select('*').eq('code', code).maybeSingle().then(function(/** @type {any} */ res){
+        noteTableClosed(res);
         if (!res || res.error) return { ok: false, row: null };
         return { ok: true, row: res.data || null };
       });
@@ -1109,9 +1158,10 @@
     if (rpcAvailable === false) return direct();
     return sb.rpc('get_session', { p_code: code }).then(function(/** @type {any} */ res){
       if (isRpcMissing(res)){ noteRpcMissing(); return direct(); }
-      if (!res || res.error) return { ok: false, row: null };
+      // Funksjonen svarer alltid med en liste. Et tomt svar er ikke «økten finnes ikke», det er ikke databasen.
+      if (!res || res.error || !Array.isArray(res.data)) return { ok: false, row: null };
       rpcAvailable = true;
-      var row = Array.isArray(res.data) ? res.data[0] : res.data;
+      var row = res.data[0];
       if (row) noteServerTime(row.server_now, sentAt, Date.now());
       return { ok: true, row: row || null };
     });
@@ -1134,6 +1184,7 @@
     var sentIds = pendingOps.map(function(op){ return op.id; });
     var sentRev = state.rev;
     var sentAt = Date.now();
+    cleanDeep(state);
     var confirmed = function(){
       setServerRev(Math.max(serverRev === null ? 0 : serverRev, sentRev)); // svarene kan komme i feil rekkefølge
       pendingOps = pendingOps.filter(function(op){ return sentIds.indexOf(op.id) === -1; });
@@ -1151,6 +1202,7 @@
       if (!force) query = query.lt('data->rev', state.rev);
       return query.select('code').then(function(/** @type {any} */ res){
         if (code !== sessionCode) return;
+        noteTableClosed(res);
         if (res && res.error){ console.warn('Kunne ikke synkronisere', res.error); return; } // still dirty - retried by the heartbeat and on reconnect
         if (res && Array.isArray(res.data) && res.data.length === 0){ reconcileWithServer(); return; } // the server is ahead of this write (or the row is gone)
         confirmed();
@@ -1172,7 +1224,7 @@
   function flushRemoteIfDirty(){
     if (!sessionCode || !sb || !remoteDirty) return;
     if (!sessionVerified) reconcileWithServer();
-    else if (canEdit()) sendRemoteState();
+    else if (canEdit() || pendingOps.length > 0) sendRemoteState();
   }
 
   // True if `incoming` is someone else's session that happens to use the same
@@ -1203,6 +1255,7 @@
   // The server is ahead and this device has its own unconfirmed operations: keep both.
   /** @param {AppState} server */
   var staleOpsDropped = 0;
+  var swapsDropped = 0; // bytter som ikke lot seg spille av, fordi den andre treneren har flyttet en av spillerne
   var MATCH_ONLY_FIELDS = ['opponentName', 'opponentAbbr', 'continueCount', 'lastPlayAt'];
   function mergeOntoServer(server){
     var ops = pendingOps.slice();
@@ -1210,10 +1263,12 @@
     state = server;
     clearUndoHistory();
     staleOpsDropped = 0;
+    swapsDropped = 0;
     ops.forEach(function(op){
       try { applyOp(op); } catch(e){ console.warn('Kunne ikke spille av en endring', op, e); }
     });
     if (staleOpsDropped > 0) showNotice('Kampen ble avsluttet på en annen telefon mens denne var uten nett. ' + staleOpsDropped + (staleOpsDropped === 1 ? ' endring' : ' endringer') + ' fra den kampen ble ikke tatt med.');
+    else if (swapsDropped > 0) showNotice('Den andre treneren byttet samtidig, så ' + (swapsDropped === 1 ? 'byttet ditt' : swapsDropped + ' av byttene dine') + ' ble ikke gjort. Sjekk banen.');
     dropStaleSelection();
     resyncTimeUpNotified();
     saveStateLocally();
@@ -1251,6 +1306,9 @@
     var sameRev = server.rev === state.rev;
     var fromOther = origin !== deviceOrigin;
     var dirty = remoteDirty || pendingOps.length > 0 || plainEditPending;
+    // En operasjon er bare registrert når den var lov. Den skal fram selv om denne enheten nå bare leser
+    // (eieren som nettopp ga fra seg økten, eller en leser som melder seg på).
+    var mayWrite = canEdit() || pendingOps.length > 0;
     var knewRev = serverRev; // hva denne enheten trodde lå på serveren før svaret kom
     if (sameRev && !fromOther){
       // Our own write landed (only the answer got lost). Since nobody else has written
@@ -1258,17 +1316,17 @@
       // after that write is sent on top.
       setServerRev(server.rev);
       pendingOps = pendingOps.filter(function(op){ return server.opIds.indexOf(op.id) === -1; });
-      if (canEdit() && (pendingOps.length > 0 || plainEditPending)) pushRemoteState();
+      if (mayWrite && (pendingOps.length > 0 || plainEditPending)) pushRemoteState();
       else { plainEditPending = false; remoteDirty = false; saveStateLocally(); }
     } else if (server.rev > state.rev || (sameRev && fromOther)){
       setServerRev(server.rev);
-      if (!canEdit() || !dirty) adoptRemoteState(server);
+      if (!mayWrite || !dirty) adoptRemoteState(server);
       else if (pendingOps.length > 0 && !plainEditPending) mergeOntoServer(server);
       else {
         adoptRemoteState(server);
         showNotice('Noe ble endret på en annen enhet samtidig. Sjekk kampen og prøv igjen.');
       }
-    } else if (!canEdit()){
+    } else if (!mayWrite){
       setServerRev(server.rev);
       if (!sameRev) adoptRemoteState(server);
     } else if (!dirty){
@@ -1290,8 +1348,18 @@
     }
     if (!participantChecked){
       participantChecked = true;
-      if (ensureParticipant()) pushRemoteState();
+      registerParticipant();
     }
+  }
+
+  // Melder denne enheten på økten. Som operasjon, så påmeldingen overlever at noen andre skriver samtidig:
+  // uten den har eieren ingen å gi økten videre til.
+  function registerParticipant(){
+    if (state.sessionOwnerDeviceId && state.participants.some(function(p){ return p.deviceId === deviceId; })) return;
+    recordOp({ t: 'participant' });
+    opRecorded = false; // ikke etterfulgt av saveState()
+    saveStateLocally();
+    pushRemoteState();
   }
 
   // Compares this device with the server row and brings whichever is behind up
@@ -1315,6 +1383,10 @@
       }
       if (result.row.view_code) sessionViewCode = result.row.view_code;
       var rawData = result.row.data;
+      if (isDeletedSession(rawData)){
+        detachFromSession('Den delte økten er slettet av eieren. Kampen fortsetter bare på denne enheten.');
+        return;
+      }
       var hasRev = !!rawData && typeof rawData === 'object' && typeof rawData.rev === 'number';
       var server = normalizeState(rawData);
       if (!server){
@@ -1377,11 +1449,18 @@
     // mens den andre treneren tok Kampslutt): hører ikke hjemme i den nye kampen.
     // Lagoppstilling, innstillinger og deltakere gjelder på tvers av kamper.
     var stale = typeof op.m === 'number' && op.m < (state.matchNo || 0);
-    if (stale && op.t !== 'roster' && op.t !== 'set' && op.t !== 'participant'){ staleOpsDropped++; return; }
+    if (stale && op.t !== 'roster' && op.t !== 'set' && op.t !== 'participant' && op.t !== 'leave'){ staleOpsDropped++; return; }
     var at = op.at;
+    if (op.t === 'swap') at = notBeforeStint(at, [op.out, op.in]);
+    else if (op.t === 'toField' || op.t === 'toBench') at = notBeforeStint(at, [op.p]);
+    // Klokka kan ikke starte eller stoppe før det siste som er skjedd på banen.
+    else if (op.t === 'clock' || op.t === 'halftime' || op.t === 'trim') at = Math.max(at, state.lastPlayAt || 0);
     switch (op.t){
       case 'swap':
-        if (state.onField.indexOf(op.out) === -1 || state.onBench.indexOf(op.in) === -1) return;
+        if (state.onField.indexOf(op.out) === -1 || state.onBench.indexOf(op.in) === -1){
+          if (state.onField.indexOf(op.in) === -1 || state.onBench.indexOf(op.out) === -1) swapsDropped++; // ikke bare det samme byttet to ganger
+          return;
+        }
         logEvent('swap', at, op.out, op.in);
         swapFieldAndBench(op.out, op.in, at);
         break;
@@ -1415,7 +1494,7 @@
         arr[ib] = op.a;
         break;
       case 'goal':
-        if (state.goalLog.some(function(g){ return g.id === op.goal.id; })) return;
+        if (!op.goal || state.goalLog.some(function(g){ return g.id === op.goal.id; })) return;
         state.goalLog.push(op.goal);
         logEvent('goal', at, op.goal.playerId, null, op.goal.team);
         break;
@@ -1426,26 +1505,25 @@
         break;
       case 'clock':
         if (op.run === state.globalRunning) return;
-        // Spilt av etter et bytte som skjedde senere (fra en telefon uten nett): da
-        // gjelder start/stopp fra byttet, ellers får en spiller mer tid enn klokka.
-        at = Math.max(at, state.lastPlayAt || 0);
         if (op.run) startClockAt(at); else stopClockAt(at);
         logEvent(op.run ? 'start' : 'pause', at, null, null);
         break;
       case 'set':
-        Object.keys(op.fields).forEach(function(k){
+        Object.keys(op.fields || {}).forEach(function(k){
           // Fra en kamp som er avsluttet siden: motstander og «Fortsett»-telling hører til den kampen.
           if (stale && MATCH_ONLY_FIELDS.indexOf(k) !== -1) return;
           state[k] = op.fields[k];
         });
         break;
       case 'trim':
-        trimElapsedTime(op.ms);
-        if (op.pause) pauseClock();
+        // Begge trenerne kan svare på «Har kampen sluttet?» samtidig. Tiden skal trekkes fra én gang:
+        // aldri lenger tilbake enn dit klokka skulle (op.to). Pausen gjelder fra da det ble trykket.
+        if (op.pause && state.globalRunning) stopClockAt(at);
+        trimElapsedTime(typeof op.to === 'number' ? Math.min(op.ms, Math.max(0, matchClockElapsed(at) - op.to)) : op.ms);
         if (op.continueReset) state.continueCount = 0;
         break;
       case 'roster':
-        applyRoster(op);
+        if (Array.isArray(op.players)) applyRoster(op);
         break;
       case 'halftime':
         if (state.halfStage === 2) return;
@@ -1464,17 +1542,37 @@
         break;
       case 'participant':
         ensureParticipant();
+        if (!state.sessionOwnerDeviceId) state.sessionOwnerDeviceId = deviceId; // eieren gikk uten at noen andre var med
+        break;
+      case 'leave':
+        state.participants = state.participants.filter(function(p){ return p.deviceId !== deviceId; });
+        if (state.sessionOwnerDeviceId === deviceId){
+          var next = longestTenuredOtherParticipant();
+          state.sessionOwnerDeviceId = next ? next.deviceId : null; // null: den neste som blir med, tar over
+        }
         break;
       default:
         return;
     }
-    if (op.t === 'swap' || op.t === 'toField' || op.t === 'toBench' || op.t === 'pos' || op.t === 'goal' || op.t === 'ungoal' || op.t === 'clock') state.lastPlayAt = at;
+    if (op.t === 'swap' || op.t === 'toField' || op.t === 'toBench' || op.t === 'pos' || op.t === 'goal' || op.t === 'ungoal' || op.t === 'clock') state.lastPlayAt = Math.max(at, state.lastPlayAt || 0);
+  }
+
+  // En endring fra en telefon uten nett kan bli spilt av etter noe som skjedde senere. Da kan ikke
+  // spillerens nye økt begynne før den forrige: det samme minuttet ville blitt talt både på banen og på benken.
+  /** @param {number} at @param {string[]} ids @returns {number} */
+  function notBeforeStint(at, ids){
+    if (!state.globalRunning) return at;
+    return ids.reduce(function(t, id){
+      var timer = state.fieldTimers[id] || state.benchTimers[id];
+      return timer && typeof timer.sinceTs === 'number' ? Math.max(t, timer.sinceTs) : t;
+    }, at);
   }
 
   // Runs a change now and remembers it until the server has confirmed it. The caller still decides
   // when to save (saveState) and draw, so one tap can consist of several operations.
   /** @param {any} op */
   function recordOp(op){
+    if (op.t !== 'participant' && op.t !== 'leave' && denyEdit()) return;
     op.at = op.at || nowTs();
     op.id = uid();
     op.m = state.matchNo || 0;
@@ -1483,6 +1581,15 @@
       pendingOps.push(op);
       opRecorded = true;
     }
+  }
+
+  // Siste sperre før noe endres. Et vindu kan ha stått åpent da eieren låste økten til Kun les,
+  // og knappen i det skal da ikke gjøre noe.
+  /** @returns {boolean} */
+  function denyEdit(){
+    if (canEdit()) return false;
+    showNotice('Økten er Kun les, så endringen ble ikke lagret.');
+    return true;
   }
 
   // For the many small settings that are just "these fields now have these values".
@@ -1637,6 +1744,7 @@
         { event: 'UPDATE', schema: 'public', table: 'sessions', filter: 'code=eq.' + code },
         function(/** @type {any} */ payload){
           if (!payload.new || payload.new.origin === deviceOrigin) return;
+          if (isDeletedSession(payload.new.data)){ reconcileWithServer(); return; }
           var hasRev = payload.new.data && typeof payload.new.data.rev === 'number';
           var normalized = normalizeState(payload.new.data);
           if (!normalized){ console.warn('Mottok ugyldig delt tilstand fra økt, ignorerer'); return; }
@@ -1670,6 +1778,7 @@
   // this app treats sessions) - triggered by switching "Del økt med andre"
   // off in settings.
   function leaveSession(){
+    createSeq++; // en økt som er på vei til å bli opprettet skal ikke dukke opp etterpå
     if (realtimeChannel && sb){ sb.removeChannel(realtimeChannel); realtimeChannel = null; }
     realtimeSubscribed = false;
     sessionCode = null;
@@ -1685,13 +1794,128 @@
     updateSessionCodeUI();
   }
 
-  // Ownership has to go somewhere when the owner leaves, or nobody can administer
-  // the session any more. No-op for a non-owner, or with nobody else to hand it to.
-  function handOffOwnershipIfOwner(){
-    if (!isMaster()) return;
-    var target = longestTenuredOtherParticipant();
-    if (!target) return;
-    setShared({ sessionOwnerDeviceId: target.deviceId });
+  // Kobler fra med en gang, og gjør ferdig det serveren ikke har bekreftet i bakgrunnen. Skrev den andre
+  // treneren i samme øyeblikk, ble eierskapet før stående på en telefon som hadde gått.
+  function leaveSessionAndHandOff(){
+    if (!sessionCode){ leaveSession(); return; } // en økt kan være på vei til å bli opprettet
+    // Ut av deltakerlista (ellers kan økten senere bli gitt til en telefon som har gått), og eierskapet videre.
+    recordOp({ t: 'leave' });
+    opRecorded = false;
+    pushRemoteState();
+    var code = sessionCode, ops = pendingOps.slice();
+    leaveSession();
+    if (!code || ops.length === 0) return;
+    var earlier = loadLeaving().filter(function(e){ return e.code === code; })[0];
+    saveLeaving(loadLeaving().filter(function(e){ return e.code !== code; }).concat([{ code: code, ops: earlier ? earlier.ops.concat(ops) : ops, at: Date.now() }]));
+    deliverLeaving(code, 0);
+  }
+  // Det som gjenstår å sende til økter denne telefonen har forlatt. Lagres, så eierskapet blir gitt videre
+  // også når treneren forlater uten nett og lukker appen.
+  var LEAVING_KEY = 'spillerbytte_leaving_v1';
+  var LEAVING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+  /** @type {Object<string, boolean>} */
+  var leavingBusy = {};
+  /** @returns {{code:string, ops:any[], at:number}[]} */
+  function loadLeaving(){
+    try {
+      var list = JSON.parse(localStorage.getItem(LEAVING_KEY) || '[]');
+      return Array.isArray(list) ? list.filter(function(e){
+        if (!e || typeof e.code !== 'string' || !Array.isArray(e.ops) || !(Date.now() - e.at < LEAVING_MAX_AGE_MS)) return false;
+        e.ops = e.ops.filter(function(/** @type {any} */ op){ return op && typeof op.id === 'string' && typeof op.t === 'string'; });
+        return e.ops.length > 0;
+      }) : [];
+    } catch(e){ return []; }
+  }
+  /** @param {{code:string, ops:any[], at:number}[]} list */
+  function saveLeaving(list){
+    try {
+      if (list.length === 0) localStorage.removeItem(LEAVING_KEY);
+      else localStorage.setItem(LEAVING_KEY, JSON.stringify(list));
+    } catch(e){}
+  }
+  function flushLeaving(){
+    if (sb) loadLeaving().forEach(function(e){ if (!leavingBusy[e.code]) deliverLeaving(e.code, 0); });
+  }
+  /** @param {string} code @param {number} attempt */
+  function deliverLeaving(code, attempt){
+    leavingBusy[code] = true;
+    var done = function(){
+      delete leavingBusy[code];
+      saveLeaving(loadLeaving().filter(function(e){ return e.code !== code; }));
+    };
+    var again = function(){
+      if (attempt >= 7){ delete leavingBusy[code]; return; } // ligger lagret til nettet er tilbake
+      setTimeout(function(){ deliverLeaving(code, attempt + 1); }, 300 * (attempt + 1));
+    };
+    var entry = loadLeaving().filter(function(e){ return e.code === code; })[0];
+    if (!entry || sessionCode === code){ done(); return; } // levert, eller med i økten igjen
+    var ops = entry.ops;
+    fetchSessionRow(code).then(function(result){
+      if (!result.ok){ again(); return; }
+      var server = result.row && !isDeletedSession(result.row.data) ? normalizeState(result.row.data) : null;
+      var left = server ? ops.filter(function(op){ return /** @type {AppState} */ (server).opIds.indexOf(op.id) === -1; }) : [];
+      if (!server || left.length === 0 || sessionCode === code){ done(); return; }
+      var rev = server.rev;
+      var merged = replayOnto(code, server, left);
+      merged.rev = rev + 1;
+      return writeSessionRow(code, merged).then(function(ok){ if (ok) done(); else again(); });
+    }).catch(again);
+  }
+  // Spiller operasjoner av på en annen tilstand enn den som vises, uten å røre kampen på skjermen.
+  /** @param {string} code @param {AppState} server @param {any[]} ops @returns {AppState} */
+  function replayOnto(code, server, ops){
+    var mine = state, myCode = sessionCode, undo = undoStack, redo = redoStack, notified = timeUpNotified;
+    state = server; sessionCode = code; undoStack = []; redoStack = []; timeUpNotified = {};
+    ops.forEach(function(op){
+      try { applyOp(op); } catch(e){ console.warn('Kunne ikke spille av en endring', op, e); }
+    });
+    var out = state;
+    state = mine; sessionCode = myCode; undoStack = undo; redoStack = redo; timeUpNotified = notified;
+    return out;
+  }
+  // Betinget skriving utenom den åpne økten. true = landet.
+  /** @param {string} code @param {any} data @returns {Promise<boolean>} */
+  function writeSessionRow(code, data){
+    cleanDeep(data);
+    if (rpcAvailable === false){
+      return sb.from('sessions').update({ data: data, origin: deviceOrigin, updated_at: new Date().toISOString() })
+        .eq('code', code).lt('data->rev', data.rev).select('code').then(function(/** @type {any} */ res){
+          return !!(res && !res.error && Array.isArray(res.data) && res.data.length > 0);
+        });
+    }
+    return sb.rpc('update_session', { p_code: code, p_data: data, p_origin: deviceOrigin }).then(function(/** @type {any} */ res){
+      var row = res && !res.error && Array.isArray(res.data) ? res.data[0] : null;
+      return !!(row && row.updated);
+    });
+  }
+
+  // En slettet økt er en rad uten innhold: navn og kamp er borte med en gang, for medtrenere og foreldre.
+  // Selve raden ryddes av cleanup_old_sessions. Uten players-liste, så eldre versjoner av appen beholder
+  // kampen sin i stedet for å ta inn et tomt lag.
+  /** @param {any} data @returns {boolean} */
+  function isDeletedSession(data){ return !!data && typeof data === 'object' && data.deleted === true; }
+  /** @param {string} code @returns {Promise<boolean>} */
+  function eraseSession(code){
+    /** @param {number} attempt @returns {Promise<boolean>} */
+    var attemptErase = function(attempt){
+      return fetchSessionRow(code).then(function(result){
+        if (!result.ok) return false;
+        if (!result.row || isDeletedSession(result.row.data)) return true;
+        var rev = result.row.data && typeof result.row.data.rev === 'number' ? result.row.data.rev : 0;
+        return writeSessionRow(code, { deleted: true, rev: rev + 1 }).then(function(ok){
+          return ok || attempt >= 5 ? ok : attemptErase(attempt + 1); // noen skrev i mellomtiden
+        });
+      });
+    };
+    return withTimeout(attemptErase(0), NET_TIMEOUT_MS, false).catch(function(){ return false; });
+  }
+  var NET_TIMEOUT_MS = 12000; // så lenge treneren venter på et svar hen har bedt om
+  /** @param {Promise<any>} promise @param {number} ms @param {any} fallback @returns {Promise<any>} */
+  function withTimeout(promise, ms, fallback){
+    /** @type {ReturnType<typeof setTimeout>|undefined} */
+    var timer;
+    return Promise.race([promise, new Promise(function(resolve){ timer = setTimeout(function(){ resolve(fallback); }, ms); })])
+      .finally(function(){ clearTimeout(timer); });
   }
 
   function generateCode(){
@@ -1737,8 +1961,19 @@
     });
   }
 
-  function createNewSession(callback){
-    if (!sb){ callback(null); return; }
+  var createSeq = 0; // øker når et forsøk på å opprette en økt ikke gjelder lenger
+  /** @param {(code: string|null) => void} done */
+  function createNewSession(done){
+    if (!sb){ done(null); return; }
+    var seq = ++createSeq;
+    /** @param {string|null} code */
+    var callback = function(code){
+      clearTimeout(giveUp);
+      if (seq !== createSeq) return;
+      if (!code) createSeq++;
+      done(code);
+    };
+    var giveUp = setTimeout(function(){ callback(null); }, NET_TIMEOUT_MS);
     state.sessionOwnerDeviceId = deviceId;
     // En ny deling starter alltid som Kun les: andre må få redigering med vilje
     // (Redigering i samme vindu), ikke ved et uhell.
@@ -1746,10 +1981,13 @@
     state.sessionUid = uid();
     state.participants = []; // devices from an earlier session on this phone aren't part of this one
     ensureParticipant();
+    cleanDeep(state);
+    var sentJson = JSON.stringify(state), sentRev = state.rev;
 
     function onCreated(code){
+      if (seq !== createSeq){ eraseSession(code); return; } // slått av igjen, eller gitt opp, før svaret kom
       sessionCode = code;
-      setServerRev(state.rev);
+      setServerRev(sentRev);
       sessionVerified = true; // this device just wrote the row itself
       participantChecked = true;
       remoteDirty = false;
@@ -1759,6 +1997,8 @@
       try { localStorage.setItem(SESSION_CODE_KEY, code); } catch(e){}
       subscribeToSession(code);
       updateSessionCodeUI();
+      // Gjort mens økten ble opprettet: serveren har det ikke.
+      if (JSON.stringify(state) !== sentJson){ plainEditPending = true; saveStateLocally(); pushRemoteState(); }
       callback(code);
     }
 
@@ -1811,14 +2051,21 @@
   /** @param {string} code @param {() => void} onSuccess @param {() => void} onNotFound @param {() => void} onError */
   function joinSession(code, onSuccess, onNotFound, onError){
     if (!sb){ onError(); return; }
-    fetchSessionRow(code).then(function(result){
+    // Bare det siste forsøket gjelder: koden sendes av seg selv når den er hel, og et trykk på → i tillegg
+    // ga to svar, der det eldste kunne legge seg over det nyeste.
+    var seq = ++joinSeq;
+    withTimeout(fetchSessionRow(code), NET_TIMEOUT_MS, { ok: false, row: null }).then(function(result){
+      if (seq !== joinSeq) return;
       if (!result.ok){ onError(); return; }
-      if (!result.row){ onNotFound(); return; }
+      if (!result.row || isDeletedSession(result.row.data)){ onNotFound(); return; }
       var viewCode = result.row.view_code || null;
       var normalized = normalizeState(result.row.data);
       if (!normalized){ console.warn('Økten fantes, men data var ugyldig'); onNotFound(); return; }
       var incoming = normalized;
       var finish = function(){
+        if (sessionCode === code){ reconcileWithServer(); onSuccess(); return; } // er alt med: ikke kast det serveren ikke har fått ennå
+        leaveSessionAndHandOff(); // en annen økt: den skal ikke stå igjen uten eier
+        createSeq++;
         state = incoming;
         clearUndoHistory(); // this device's own pre-join history (if any) has nothing to do with the session it's adopting now
         undoLostToRemote = false;
@@ -1838,12 +2085,11 @@
         // Register as a participant before the very first save so the owner
         // (and anyone else) sees this device as a hand-off candidate - pushed
         // remotely right away rather than waiting for the next real edit.
-        var joinedAsNewParticipant = ensureParticipant();
+        registerParticipant();
         saveStateLocally();
         resyncTimeUpNotified();
         subscribeToSession(code);
         updateSessionCodeUI();
-        if (joinedAsNewParticipant) pushRemoteState();
         onSuccess();
       };
       // The code submits itself on the third digit and there are only 1000 of
@@ -1851,8 +2097,9 @@
       // the coach has seen what they're about to join.
       if (state.players.length > 0 && sessionCode !== code) askJoinConfirm(code, incoming, finish);
       else finish();
-    }).catch(function(){ onError(); });
+    }).catch(function(){ if (seq === joinSeq) onError(); });
   }
+  var joinSeq = 0;
 
   /** @type {(() => void)|null} */
   var pendingJoinFinish = null;
@@ -1872,7 +2119,7 @@
       var raw = localStorage.getItem(ROSTER_KEY);
       if (raw){
         var parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return parsed.filter(function(n){ return typeof n === 'string' && !!n.trim(); });
       }
     } catch(e){ console.warn('Kunne ikke lese spillerhistorikk', e); }
     return [];
@@ -1916,7 +2163,7 @@
   function loadHistoryQueue(){
     try {
       var parsed = JSON.parse(localStorage.getItem(HISTORY_QUEUE_KEY) || '[]');
-      return Array.isArray(parsed) ? parsed : [];
+      return Array.isArray(parsed) ? parsed.filter(function(row){ return row && typeof row === 'object'; }) : [];
     } catch(e){ return []; }
   }
   /** @param {any[]} queue */
@@ -3344,6 +3591,7 @@
   // reliably restores the pre-swap positions rather than being a no-op.
   /** @param {string} idA @param {string} idB */
   function performPositionSwap(idA, idB){
+    if (denyEdit()) return;
     syncFieldSlots();
     var arr = state.fieldSlotAssignment;
     if (!arr) return;
@@ -3392,9 +3640,9 @@
   function deriveAbbrFromName(name){
     var words = name.trim().split(/\s+/).filter(Boolean);
     if (words.length > 1){
-      return words.slice(0, 3).map(function(w){ return w[0]; }).join('').toUpperCase();
+      return words.slice(0, 3).map(function(w){ return firstChars(w, 1); }).join('').toUpperCase();
     }
-    return (words[0] || '').slice(0, 3).toUpperCase();
+    return firstChars(words[0] || '', 3).toUpperCase();
   }
 
   // "Lurt sted" for the opponent prompt: called right as a genuinely new,
@@ -3416,8 +3664,8 @@
     var name = els.opponentNameInput.value.trim();
     var abbr = els.opponentAbbrInput.value.trim().toUpperCase();
     if (!abbr && name) abbr = deriveAbbrFromName(name);
-    setShared({ opponentName: name, opponentAbbr: abbr });
     els.opponentModal.classList.remove('open');
+    setShared({ opponentName: name, opponentAbbr: abbr });
     renderScore();
   }
 
@@ -3474,6 +3722,8 @@
 
   /** @param {'home'|'away'} team @param {string|null} playerId */
   function registerGoal(team, playerId){
+    if (denyEdit()) return;
+    if (playerId && !playerById(playerId)){ showNotice('Spilleren er ikke med i laget lenger.'); return; }
     pushUndoSnapshot();
     var now = nowTs();
     recordOp({ t: 'goal', at: now, goal: { id: uid(), team: team, playerId: playerId || null, at: now, matchMs: matchClockElapsed(now) } });
@@ -4419,6 +4669,7 @@
   // time, each player's own clock only depends on their own elapsed time)
   // and swaps each pair. Requires equal counts on both sides.
   function performMultiSwap(){
+    if (denyEdit()) return;
     var fieldSelected = multiSelectedOnField();
     var benchSelected = multiSelectedOnBench();
     if (fieldSelected.length === 0 || fieldSelected.length !== benchSelected.length){
@@ -4693,6 +4944,8 @@
   // animation.
   /** @param {string} fieldId @param {string} benchId */
   function animateAndPerformSwap(fieldId, benchId){
+    if (denyEdit()) return;
+    if (state.onField.indexOf(fieldId) === -1 || state.onBench.indexOf(benchId) === -1){ renderAll(); return; }
     performSwap(fieldId, benchId);
     saveState();
     renderAll();
@@ -4862,9 +5115,9 @@
   // growing back the moment time keeps advancing.
   /** @param {number} ms @param {boolean} [continueReset] */
   function subtractDeadTime(ms, continueReset){
-    if (!(ms > 0)) return;
+    if (!(ms > 0) || denyEdit()) return;
     pushUndoSnapshot();
-    recordOp({ t: 'trim', ms: ms, continueReset: !!continueReset });
+    recordOp({ t: 'trim', ms: ms, to: matchClockElapsed(nowTs()) - ms, continueReset: !!continueReset });
     saveState();
     renderAll();
   }
@@ -5044,7 +5297,7 @@
     var excess = matchOvertimeMs(); // før pushUndoSnapshot() stempler lastPlayAt
     pushUndoSnapshot();
     // Pause: kampen er over - uten den ville klokka bare begynt å telle overtid på nytt.
-    recordOp({ t: 'trim', ms: Math.max(0, excess), pause: true, continueReset: true });
+    recordOp({ t: 'trim', ms: Math.max(0, excess), to: matchClockElapsed(nowTs()) - Math.max(0, excess), pause: true, continueReset: true });
     saveState();
     renderAll();
     showNotice('Klokka er stilt tilbake til kampslutt (' + formatMs(matchClockElapsed(nowTs())) + '). Du kan angre.');
@@ -5251,11 +5504,20 @@
     }
   }
 
+  // Er kampen avsluttet på en annen telefon siden vinduet ble åpnet? Da skal ikke den nye også avsluttes.
+  /** @param {number} matchNo @returns {boolean} */
+  function alreadyEnded(matchNo){
+    if ((state.matchNo || 0) === matchNo) return false;
+    showNotice('Kampen ble allerede avsluttet på en annen enhet.');
+    return true;
+  }
+  var idleSuggestMatchNo = 0;
   /** @type {'endPeriod'|'reset'|null} */
   var idleSuggestKind = null;
   /** @param {'endPeriod'|'reset'} kind */
   function openIdleSuggestModal(kind){
     idleSuggestKind = kind;
+    idleSuggestMatchNo = state.matchNo || 0;
     if (kind === 'reset'){
       els.idleSuggestText.textContent = 'Det har ikke skjedd noe i denne økten på over 30 timer. Vil du nullstille kampen?';
       els.idleSuggestConfirmBtn.textContent = 'Nullstill';
@@ -7370,6 +7632,7 @@
     var summaryEntry = buildHistoryArchiveEntry(now, computeMatchScoreAndPlayerMs(now));
     summaryEntry.durationMs = matchClockElapsed(now);
     summaryEntry.events = state.eventLog.slice();
+    if (sessionCode && state.sessionUid) summaryEntry.id = uuidFrom(state.sessionUid + ':' + (state.matchNo || 0)); // den andre treneren kan ta Kampslutt samtidig
     lastMatchSummary = summaryEntry;
     syncKeeperTime(now);
     // Regnes her, før keepertiden bankes, og sendes med operasjonen: keeperhistorikken
@@ -8177,9 +8440,16 @@
         els.spectatorText.textContent = 'Fant ikke kampen. Be om en ny lenke.';
         return;
       }
+      if (isDeletedSession(row.data)){
+        state = defaultState(); // navnene skal bort herfra også
+        els.spectatorText.textContent = 'Treneren har avsluttet delingen.';
+        renderAll();
+        return;
+      }
       noteServerTime(row.server_now, sentAt, Date.now());
       var incoming = normalizeState(row.data);
       if (!incoming) return;
+      if (incoming.rev < state.rev) return; // et sent svar, eldre enn det som vises
       state = incoming;
       dropStaleSelection();
       els.spectatorText.textContent = 'Direkte: ' + homeName() + (state.opponentName ? ' mot ' + state.opponentName : '');
@@ -8477,7 +8747,8 @@
       ['s', 'Lagre i Historikk', 'Tar vare på resultat og spilletid til senere.'],
       ['s', 'Spilte minst først', 'De som spilte minst, starter neste kamp på banen.'],
       ['s', 'Kampslutt, ny kamp', 'Ny kamp med samme lag. Spilletiden fra tidligere kamper i økten følger med (T).'],
-      ['s', 'Avslutt økten', 'Starter helt på nytt. Spilletid og mål nullstilles.']
+      ['s', 'Avslutt økten', 'Starter helt på nytt. Spilletid og mål nullstilles.'],
+      ['s', 'Forlat eller slett delt økt', 'Forlat kobler bare fra din telefon. Den som opprettet økten kan også slette den for alle: da slutter koden og foreldrelenken å virke.']
     ]},
     { t: 'Del med andre', items: [
       ['s', 'Medtrener', 'Slå på Del økt under ⚙. Send kode, lenke eller QR. Dere ser og styrer den samme kampen.'],
@@ -9753,6 +10024,7 @@
     els.closeSessionConfirmText = qs('closeSessionConfirmText');
     els.closeSessionCancelBtn = qs('closeSessionCancelBtn');
     els.closeSessionConfirmBtn = qs('closeSessionConfirmBtn');
+    els.deleteSessionBtn = qs('deleteSessionBtn');
     els.nameRows = qs('nameRows');
     els.addPlayerRowBtn = qs('addPlayerRowBtn');
     els.matchDurationRow = qs('matchDurationRow');
@@ -9900,7 +10172,7 @@
       networkOnline = true;
       updateSessionCodeUI();
       reconcileWithServer(); // catches up in whichever direction is behind - see subscribeToSession
-      flushHistoryQueue();
+      flushHistoryQueue(); flushLeaving();
     });
     window.addEventListener('offline', function(){
       networkOnline = false;
@@ -10069,10 +10341,8 @@
       // reachable by everyone now, so this can't lean on canEdit() having
       // already been checked before the modal even opened.
       if (!canEdit()) return;
-      if ((state.matchNo || 0) !== endSheetMatchNo){
-        // Den andre treneren tok Kampslutt mens arket sto åpent her: ikke avslutt den nye kampen også.
+      if (alreadyEnded(endSheetMatchNo)){ // den andre treneren tok Kampslutt mens arket sto åpent her
         els.endMatchModal.classList.remove('open');
-        showNotice('Kampen ble allerede avsluttet på en annen enhet.');
         return;
       }
       var save = els.endSaveToggle.checked, reorg = els.endReorgToggle.checked;
@@ -10086,6 +10356,7 @@
       };
       if (reorg){
         animateReorganization(function(){
+          if (alreadyEnded(endSheetMatchNo) || denyEdit()) return;
           endMatchPeriod(true, save, next);
           ended();
         });
@@ -10126,8 +10397,11 @@
       els.idleSuggestModal.classList.remove('open');
       var kind = idleSuggestKind;
       idleSuggestKind = null;
+      var no = idleSuggestMatchNo;
+      if (kind && alreadyEnded(no)) return;
       if (kind === 'reset'){
         askSaveToHistory(function(saveToHistory){
+          if (alreadyEnded(no)) return;
           rollBackToMatchEnd();
           archiveInProgressMatch(saveToHistory);
           resetMatch();
@@ -10135,6 +10409,7 @@
         });
       } else if (kind === 'endPeriod'){
         askSaveToHistory(function(saveToHistory){
+          if (alreadyEnded(no) || denyEdit()) return;
           rollBackToMatchEnd();
           endMatchPeriod(false, saveToHistory);
           renderAll();
@@ -10146,6 +10421,7 @@
       if (!isMaster()) return;
       if (!avsluttConfirm.press()) return; // just armed - wait for the second press
       els.endMatchModal.classList.remove('open');
+      if (alreadyEnded(endSheetMatchNo)) return;
       saveEndPrefs();
       archiveInProgressMatch(els.endSaveToggle.checked);
       resetMatch();
@@ -10337,7 +10613,10 @@
       if (els.shareSessionToggle.checked){
         if (sessionCode){ updateSessionCodeUI(); updateShareModeUI(); return; } // already sharing (e.g. via join)
         createNewSession(function(code){
-          if (!code) els.shareSessionToggle.checked = false; // couldn't create (offline?) - revert
+          if (!code){
+            els.shareSessionToggle.checked = false;
+            showNotice('Fikk ikke opprettet delt økt. Sjekk nettet og prøv igjen.');
+          }
           updateSessionCodeUI();
           updateShareModeUI();
           if (code){
@@ -10346,8 +10625,8 @@
           }
         });
       } else {
-        handOffOwnershipIfOwner();
-        leaveSession();
+        leaveSessionAndHandOff();
+        qs('openShareBtn').hidden = true;
       }
       updateShareModeUI();
     });
@@ -10406,11 +10685,38 @@
         var target = longestTenuredOtherParticipant();
         els.closeSessionConfirmText.textContent = target
           ? 'Økten overføres til enheten som ' + formatJoinedAgo(target.joinedAt) + ', og denne enheten forlater økten.'
-          : 'Kampen forblir som den er - du kan fortsette senere fra «Spill kamp» på hjemskjermen.';
+          : 'Kampen blir liggende på denne telefonen, og du kan fortsette den fra hjemskjermen. Den delte økten kan fortsatt åpnes med koden ' + sessionCode + '.';
+        els.closeSessionConfirmText.textContent += ' Sletter du økten, slutter koden og foreldrelenken å virke for alle.';
       } else {
         els.closeSessionConfirmText.textContent = 'Du forlater økten. Kampen fortsetter som normal for de andre - bli med igjen senere med koden ' + sessionCode + '.';
       }
+      els.deleteSessionBtn.hidden = !isMaster();
+      deleteSessionConfirm.disarm();
       els.closeSessionConfirmModal.classList.add('open');
+    });
+    var deleteSessionConfirm = createConfirmArm({
+      armedEls: [els.deleteSessionBtn],
+      labelEl: els.deleteSessionBtn,
+      restingLabel: 'Slett økten for alle',
+      confirmLabel: 'Trykk igjen for å slette'
+    });
+    // Sletter for alle, men rører ikke kampen på denne telefonen. Kobler ikke fra før serveren har
+    // bekreftet: ellers tror eieren at navnene er borte mens de fortsatt ligger der.
+    els.deleteSessionBtn.addEventListener('click', function(){
+      if (!sessionCode || !isMaster() || !deleteSessionConfirm.press()) return;
+      var code = sessionCode;
+      els.deleteSessionBtn.disabled = true;
+      els.deleteSessionBtn.textContent = 'Sletter …';
+      eraseSession(code).then(function(ok){
+        els.deleteSessionBtn.disabled = false;
+        els.deleteSessionBtn.textContent = 'Slett økten for alle';
+        if (!ok){ showNotice('Fikk ikke slettet økten. Sjekk nettet og prøv igjen.'); return; }
+        if (sessionCode === code) leaveSession();
+        els.closeSessionConfirmModal.classList.remove('open');
+        els.endMatchModal.classList.remove('open');
+        showLauncherMenu();
+        showNotice('Den delte økten er slettet. Kampen ligger fortsatt på denne telefonen.');
+      });
     });
     els.closeSessionCancelBtn.addEventListener('click', function(){
       els.closeSessionConfirmModal.classList.remove('open');
@@ -10422,8 +10728,7 @@
       // else around, the match itself is left completely untouched (see
       // the confirm text above); leaveSession() below just detaches this
       // device, the same as it does for a non-owner.
-      handOffOwnershipIfOwner();
-      leaveSession();
+      leaveSessionAndHandOff();
       els.endMatchModal.classList.remove('open');
       showLauncherMenu();
     });
@@ -10657,7 +10962,7 @@
       // the master's session data just by tapping "Ny økt" (see isMaster()).
       // Only at the point of no return: the first of two presses just asks
       // "Er du sikker?", and backing out of that must not have left the session.
-      var leaveIfGuest = function(){ if (!isMaster() && sessionCode) leaveSession(); };
+      var leaveIfGuest = function(){ if (!isMaster() && sessionCode) leaveSessionAndHandOff(); };
       if (state.players.length === 0){
         leaveIfGuest();
         enterAppFromLauncher();
@@ -10733,7 +11038,9 @@
     updateSessionCodeUI(); // also without a Supabase client: the code bar then says it isn't synced
     if (sessionCode){
       try {
+        if (localStorage.getItem(PLAIN_EDIT_KEY) === sessionCode){ plainEditPending = true; remoteDirty = true; }
         var savedOps = JSON.parse(localStorage.getItem(PENDING_OPS_KEY) || '[]');
+        if (Array.isArray(savedOps)) savedOps = savedOps.filter(function(op){ return op && typeof op === 'object' && typeof op.id === 'string' && typeof op.t === 'string'; });
         if (Array.isArray(savedOps) && savedOps.length > 0){ pendingOps = savedOps; remoteDirty = true; }
       } catch(e){}
     }
@@ -10802,11 +11109,11 @@
         } else {
           updateTimersOnly();
           requestWakeLock();
-          flushHistoryQueue();
+          flushHistoryQueue(); flushLeaving();
           runResumeChecks();
         }
       });
-      flushHistoryQueue();
+      flushHistoryQueue(); flushLeaving();
       // The ping is a courtesy: a phone that missed it catches up here. More often when the channel is down.
       setInterval(function(){
         if (document.hidden || !networkOnline || !sessionCode) return;

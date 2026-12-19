@@ -808,6 +808,39 @@ test('L4 enkel modus og bruksanvisning: riktige deler skjules, og bruksanvisning
   }
   await b.close(); srv.close();
 });
+test('L5 forlat og slett delt økt: eieren ser begge, medtreneren bare Forlat, og alt får plass i alle design', async () => {
+  const srv = await serve({ mockSdk: MOCK_SDK });
+  const b = await webkit.launch();
+  for (const eier of ['devA', 'devB']) {
+    const st = team({ sessionOwnerDeviceId: eier, participants: [{ deviceId: 'devA', joinedAt: 1 }, { deviceId: 'devB', joinedAt: 2 }] });
+    const { ctx, page, errors } = await bootMatch(b, srv, st, { code: '123' });
+    for (const design of ['a', 'b', 'c']) for (const vp of [{ width: 320, height: 568 }, { width: 440, height: 956 }]) {
+      await page.setViewportSize(vp);
+      await page.evaluate((d) => { document.documentElement.dataset.design = d; document.getElementById('closeSessionBtn').click(); }, design);
+      await sleep(250);
+      const hvor = eier + ' design ' + design + ' ' + vp.width;
+      assert.strictEqual(await page.locator('#deleteSessionBtn').isVisible(), eier === 'devA', hvor);
+      const kort = await page.locator('#closeSessionConfirmModal .modal-card').boundingBox();
+      for (const id of ['closeSessionConfirmBtn', 'closeSessionCancelBtn'].concat(eier === 'devA' ? ['deleteSessionBtn'] : [])) {
+        const r = await page.locator('#' + id).boundingBox();
+        assert.ok(r.height >= 42 && r.x >= kort.x && r.x + r.width <= kort.x + kort.width + 1 && r.y + r.height <= vp.height, hvor + ' ' + id + ' ' + JSON.stringify(r));
+      }
+      if (eier === 'devA') {
+        if (process.env.BILDER) await page.screenshot({ path: process.env.BILDER + '/slett-' + design + '-' + vp.width + '.png' });
+        await page.click('#deleteSessionBtn');
+        assert.strictEqual(await page.locator('#deleteSessionBtn').textContent(), 'Trykk igjen for å slette', hvor);
+        await sleep(250);
+        const farge = await page.locator('#deleteSessionBtn').evaluate(e => getComputedStyle(e).backgroundColor.match(/[\d.]+/g).map(Number));
+        assert.ok(farge[0] > 200 && farge[1] < 130 && farge[2] < 130 && (farge[3] === undefined || farge[3] === 1), hvor + ': andre trykk skal være tydelig rødt, er ' + farge);
+        if (process.env.BILDER) await page.screenshot({ path: process.env.BILDER + '/slett2-' + design + '-' + vp.width + '.png' });
+      }
+      await page.click('#closeSessionCancelBtn');
+    }
+    assert.deepStrictEqual(errors, []);
+    await ctx.close();
+  }
+  await b.close(); srv.close();
+});
 test('O3 oppdatering: × skjuler til neste oppstart, og versjonen i vinduet ser etter på nytt', async () => {
   const { srv, b, page } = await swPage();
   const before = await appVersionShown(page);

@@ -99,9 +99,9 @@ function makeClient(be, opts) {
         if (client.slowNextGet && b.op === 'select' && table === 'sessions') {
           const ms = client.slowNextGet; client.slowNextGet = 0;
           const captured = run(); // svaret er det raden var da forespørselen ble sendt
-          return new Promise(r => setTimeout(() => r(captured), ms)).then(res, rej);
+          return new Promise(r => setTimeout(() => { if (!client.closed) r(captured); }, ms)).then(res, rej);
         }
-        return new Promise(r => setTimeout(() => r(run()), opts.latency || 0)).then(res, rej);
+        return new Promise(r => setTimeout(() => { const svar = run(); if (!client.closed) r(svar); }, opts.latency || 0)).then(res, rej);
       },
       catch(rej) { return b.then(x => x, rej); }
     });
@@ -151,9 +151,9 @@ function makeClient(be, opts) {
         if (client.slowNextGet && isGet) {
           const ms = client.slowNextGet; client.slowNextGet = 0;
           const captured = fn();
-          return new Promise(r => setTimeout(() => r(captured), ms)).then(res, rej);
+          return new Promise(r => setTimeout(() => { if (!client.closed) r(captured); }, ms)).then(res, rej);
         }
-        return new Promise(r => setTimeout(() => r(fn()), opts.latency || 0)).then(res, rej);
+        return new Promise(r => setTimeout(() => { const svar = fn(); if (!client.closed) r(svar); }, opts.latency || 0)).then(res, rej);
       },
       catch(rej) { return t.then(x => x, rej); }
     };
@@ -161,7 +161,14 @@ function makeClient(be, opts) {
   }
   const sb = {
     from: builder,
-    rpc(name, p) { return thenable(() => rpcRun(name, JSON.parse(JSON.stringify(p || {}))), name === 'get_session'); },
+    rpc(name, p) {
+      const sent = JSON.stringify(p || {}); // som ekte: kroppen lages når forespørselen sendes, ikke når svaret kommer
+      return thenable(() => {
+        // Postgres tar ikke imot halve tegn (en emoji kuttet i to) eller \u0000 i jsonb.
+        if (/\\u0000|\\ud[89ab][0-9a-f]{2}(?!\\ud[c-f][0-9a-f]{2})|(?<!\\ud[89ab][0-9a-f]{2})\\ud[c-f][0-9a-f]{2}/i.test(sent)) return { data: null, error: { code: '22P05', message: 'unsupported Unicode escape sequence' }, status: 400 };
+        return rpcRun(name, JSON.parse(sent));
+      }, name === 'get_session');
+    },
     channel(name) {
       const ch = { name, filterCode: name.replace('session-', ''), cb: null, status: null, subscribed: false };
       ch.on = (t, cfg, cb) => { if (t === 'broadcast') ch.brCb = cb; else ch.pgCb = cb; return ch; };
@@ -259,7 +266,7 @@ function loadApp(be, o) {
     w, t: w.__t, client, clock, errors,
     adv(ms) { clock.t += ms; },
     els: () => w.__t.els,
-    close() { be.clients = be.clients.filter(c => c !== client); client.channels = []; try { w.close(); } catch (e) {} },
+    close() { client.closed = true; /* en lukket app får ikke svar, men det den sendte kan ha kommet fram */ be.clients = be.clients.filter(c => c !== client); client.channels = []; try { w.close(); } catch (e) {} },
     setHidden(h) { w.__hidden = h; w.document.dispatchEvent(new w.Event('visibilitychange')); },
     click(id) { w.document.getElementById(id).click(); },
     q(s) { return w.document.querySelector(s); },

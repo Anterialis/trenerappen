@@ -86,6 +86,14 @@ const files = fs.readdirSync(MIG).filter(f => f.startsWith('202611') && f.includ
   await db.exec(`drop function realtime.send(jsonb,text,text,boolean)`);
   const u7 = (await as('anon', '', `select * from update_session($1,$2::jsonb,'A')`, [c.code, JSON.stringify({ players: [], rev: 3 })]))[0];
   ok('lagring virker selv om ping feiler', u7.updated === true, u7);
+  // Slett økten (2.6.3): raden tømmes gjennom samme funksjon. Navnene er borte for både medtrener og foreldre, og ingen gammel telefon får dem tilbake.
+  const d1 = (await as('anon', '', `select * from create_session($1::jsonb,'A')`, [JSON.stringify({ players: [{ id: 'p1', name: 'Emil' }], rev: 7 })]))[0];
+  const d2 = (await as('anon', '', `select * from update_session($1,$2::jsonb,'A')`, [d1.code, JSON.stringify({ deleted: true, rev: 8 })]))[0];
+  const d3 = (await as('anon', '', `select * from update_session($1,$2::jsonb,'B')`, [d1.code, JSON.stringify({ players: [{ id: 'p1', name: 'Emil' }], rev: 8 })]))[0];
+  const d4 = (await as('anon', '', `select * from get_session($1)`, [d1.code]))[0], d5 = (await as('anon', '', `select * from get_session_view($1)`, [d1.view_code]))[0];
+  ok('slettet økt: navnene er borte, også for foreldre', d2.updated === true && !/Emil/.test(JSON.stringify([d4, d5])) && d4.data.deleted === true && d5.data.deleted === true, [d4, d5]);
+  ok('slettet økt: medtrenerens samtidige skriving avvises', d3.updated === false, d3);
+  ok('en emoji kuttet i to avvises av databasen (derfor cleanDeep i appen)', !!(await fails(() => as('anon', '', `select * from update_session($1,$2::jsonb,'A')`, [c.code, '{"rev":50,"x":"\\ud83e"}']))));
   await db.exec(`create or replace function realtime.send(payload jsonb, event text, topic text, private boolean default true) returns void language sql as $$ insert into realtime.sent values (payload, event, topic, private) $$;`);
 
   console.log('--- historikk: bare admin sletter');
